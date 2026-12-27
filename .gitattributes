@@ -1,0 +1,21 @@
+* text=auto
+
+# Préserver les scripts et sources avec des fins de ligne Unix, y compris
+# après un clonage sur Windows/WSL.
+*.sh text eol=lf
+*.cmake text eol=lf
+CMakeLists.txt text eol=lf
+*.cpp text eol=lf
+*.cu text eol=lf
+*.hpp text eol=lf
+*.py text eol=lf
+*.geo text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+
+# Les entrées visuelles et bundles voxelisés ne sont jamais normalisés.
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.u16 binary
+*.msh text eol=lf

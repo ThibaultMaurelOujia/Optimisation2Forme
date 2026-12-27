@@ -1,0 +1,23 @@
+{
+  "schema": "pde-acoustics-scene",
+  "version": 1,
+  "name": "room_example",
+  "units": "m",
+  "room": {
+    "extent": [5.0, 4.0, 3.0],
+    "default_wall_material": "wall"
+  },
+  "materials": [
+    { "id": 1, "name": "wall", "label": "Paroi", "color": [218, 218, 211] },
+    { "id": 2, "name": "object", "label": "Obstacle", "color": [104, 151, 176] }
+  ],
+  "solids": [
+    {
+      "name": "block",
+      "lower": [2.0, 1.0, 0.0],
+      "upper": [3.0, 2.0, 0.8],
+      "material": "object"
+    }
+  ],
+  "surface_patches": []
+}

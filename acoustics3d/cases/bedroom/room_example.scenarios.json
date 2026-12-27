@@ -1,0 +1,32 @@
+{
+  "schema": "pde-acoustics-scenarios",
+  "version": 1,
+  "base_scene": "room_example.scene.json",
+  "status": "Scène fictive de démonstration",
+  "components": {
+    "panel": {
+      "status": "Patch géométrique de démonstration",
+      "add_surface_patches": [
+        {
+          "name": "panel",
+          "wall": "y_max",
+          "lower": [1.0, 0.8],
+          "upper": [2.5, 2.0],
+          "material": "object"
+        }
+      ]
+    }
+  },
+  "scenarios": {
+    "complete": {
+      "label": "Pièce fictive avec obstacle",
+      "status": "Exemple synthétique",
+      "components": []
+    },
+    "panels": {
+      "label": "Pièce fictive avec obstacle et panneau",
+      "status": "Exemple synthétique",
+      "components": ["panel"]
+    }
+  }
+}

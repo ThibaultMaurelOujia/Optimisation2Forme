@@ -1,0 +1,67 @@
+# Dépendances tierces
+
+## SFML
+
+Le visualiseur temps réel optionnel utilise SFML 3 (`Graphics`, `Window` et
+`System`). Le solveur numérique, les tests et les sorties VTK restent
+utilisables sans cette dépendance en configurant
+`-DPDE_ENABLE_LIVE_VIEWER=OFF`.
+
+- version testée : 3.0.2 ;
+- usage : fenêtre, événements et dessin de triangles/lignes uniquement ;
+- justification : bibliothèque légère, multiplateforme, déjà éprouvée dans le
+  prototype CFD historique ;
+- licence : zlib/png, autorisant l'usage et la redistribution sous réserve de
+  conserver son avis de licence ;
+- projet : https://www.sfml-dev.org/
+
+Le code SFML n'est ni copié ni modifié dans ce dépôt. Il est lié comme
+dépendance système optionnelle.
+
+## Gmsh — génération de maillage
+
+Les sources sous `meshes/` sont interprétées par l'exécutable externe Gmsh.
+Gmsh n'est pas lié à `pde_core`; le solveur lit uniquement les fichiers MSH
+ASCII produits.
+
+- version testée : 4.15.2-git ;
+- usage : génération et contrôle des maillages de vérification ;
+- licence : GNU GPL v2 ou ultérieure, avec options de licence commerciale ;
+- projet : https://gmsh.info/
+
+## NumPy — vérification uniquement
+
+Les oracles Python de `verification/gradients/` utilisent NumPy pour la SVD,
+les normes et les régressions d'ordre. NumPy n'est ni lié ni requis par
+`pde_core`.
+
+- version testée : 2.4.4 ;
+- licence : BSD-3-Clause ;
+- projet : https://numpy.org/
+
+## Qhull — vérification uniquement
+
+La campagne Delaunay appelle l'exécutable système `qdelaunay`. Qhull n'est pas
+une dépendance du solveur C++ et aucune partie de son code n'est copiée.
+
+- version testée : 8.0.2 (2020.2) ;
+- licence : licence permissive Qhull ;
+- projet : http://www.qhull.org/
+
+## NVIDIA CUDA Toolkit — acoustique 3D optionnelle
+
+Le backend GPU du sous-projet `acoustics3d` utilise le runtime CUDA lorsque le
+projet est configuré avec `ACOUSTICS_CUDA=AUTO` ou `ON` et qu'un toolkit
+compatible est installé. Le chemin CPU et le reste du dépôt n'en dépendent pas.
+
+- version minimale déclarée : 12.0 ;
+- version testée : aucune dans l'environnement macOS actuel, dépourvu de
+  `nvcc` et de GPU NVIDIA ;
+- usage : allocations, transferts et noyaux FDTD structurés 3D ;
+- justification : exécuter plusieurs dizaines de millions de voxels et de
+  nombreux pas explicites avec accès mémoire coalescés ;
+- licence : NVIDIA CUDA Toolkit End User License Agreement ;
+- documentation : https://docs.nvidia.com/cuda/
+
+Le toolkit n'est pas redistribué dans ce dépôt. Sa compilation et sa licence
+doivent être vérifiées sur la future machine NVIDIA avant qualification.
