@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -49,10 +50,13 @@ struct OptimizationResult {
     std::vector<OptimizationRecord> history;
 };
 
-[[nodiscard]] OptimizationResult minimize_bounded_lbfgs(const OptimizationObjective& objective,
-                                                        std::span<const double> initial_variables,
-                                                        std::span<const VariableBounds> bounds,
-                                                        const BoundedLbfgsOptions& options = {});
+// Appelé au point initial faisable puis après chaque acceptation Armijo.
+using AcceptedDesignObserver = std::function<void(std::size_t, std::span<const double>, double)>;
+
+[[nodiscard]] OptimizationResult minimize_bounded_lbfgs(
+    const OptimizationObjective& objective, std::span<const double> initial_variables,
+    std::span<const VariableBounds> bounds, const BoundedLbfgsOptions& options = {},
+    const AcceptedDesignObserver& on_accept = {});
 
 [[nodiscard]] OptimizationResult minimize_bounded_lbfgs(const DifferentiableObjective& objective,
                                                         std::span<const double> initial_variables,

@@ -9,16 +9,41 @@ Le prototype adjoint historique reste accessible au [commit
 Le code sur `main` est la version actuelle. Pour comparer les deux versions
 côte à côte après clonage, utiliser `git worktree add --detach ../Optimisation2Forme-historique 438f5cd`.
 
+[Organisation des applications](app/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Documentation](docs/README.md)
+
 ## Démarrage rapide
 
-- [Compiler sur macOS ou Linux](#compiler-et-tester).
-- [Installer et exécuter sous Windows avec WSL2](docs/WINDOWS.md).
+- [Compiler sur Windows, macOS ou Linux](#compiler-et-tester).
+- [Compiler et tester sous Windows avec Visual Studio 2022 ou WSL2](docs/WINDOWS.md).
 - [Lancer l'optimisation de forme](#forte-incidence-reprise-et-optimisation).
 - [Simuler l'acoustique d'une pièce rectangulaire](acoustics3d/README.md).
 
 Les scripts, géométries Gmsh et petits maillages de test sont versionnés.
 Les compilations, sorties volumineuses, checkpoints locaux et données privées
 de chambre restent sur la machine qui les contient.
+
+## Déformation libre du profil
+
+Après compilation Release, lancer depuis la racine avec Python 3 et Tkinter.
+Le lanceur ouvre un suivi des contours, résidus et points acceptés. Sous
+macOS ou Linux, remplacer `py` par `python3`.
+
+```powershell
+py tools/run_free_form.py
+```
+
+Ce cas part du NACA 0012 à 0°, Mach 0,3, avec 8 threads et 10 contrôles sur
+chaque côté. Il fixe une amplitude de 0,02 corde et une limite de 20 itérations.
+`--controls`, `--threads` et `--iterations` modifient ces choix. `--dry-run`
+affiche les paramètres sans lancer de calcul. Fermer la fenêtre laisse le
+solveur tourner. Utiliser Ctrl+C dans le terminal pour arrêter le calcul.
+
+L'exécutable `pde_optimize_naca` accepte directement `--free-form N` de 3 à 24
+par côté, `--max-displacement r` dans ]0, 0.1] (0,03 par défaut) et
+`--threads n` (0 automatique). Le mode libre utilise l'adjoint par défaut.
+Sans `--free-form`, il conserve la famille NACA à trois paramètres et les
+différences finies totales par défaut. Voir les [contraintes et fichiers de
+résultats](docs/SHAPE_OPTIMIZATION.md#déformation-libre).
 
 ## Architecture
 
@@ -104,15 +129,38 @@ qualification 3D sont détaillées dans [docs/NUMERICS.md](docs/NUMERICS.md).
 
 ## Compiler et tester
 
+Une seule commande configure et compile les cinq exécutables sur Windows,
+macOS et Linux. À la racine du dépôt, choisir Release ou Debug.
+
 ```sh
-cmake --preset debug
-cmake --build --preset debug
-ctest --preset debug
+cmake --workflow --preset release
+cmake --workflow --preset debug
 ```
 
-CMake 3.25 ou plus récent, Ninja et un compilateur C++20 sont requis. Gmsh
-est nécessaire pour l'optimisation NACA. Python 3 sert aux vérifications
-d'intégration de maillage.
+Les binaires sont dans `build/release` ou `build/debug`, avec le suffixe
+`.exe` sous Windows. Les deux commandes s'arrêtent à la compilation.
+CMake 3.25 ou plus récent sélectionne le générateur natif. Un générateur
+comme Ninja peut aussi être choisi via `CMAKE_GENERATOR` dans un build neuf.
+Le projet C++20 partage ses cibles et ses options entre les plateformes.
+
+- Sous Windows x64, installer les outils C++ de Visual Studio 2022.
+  CMake utilise OpenMP LLVM fourni par Visual Studio et récupère SFML 3.0.2
+  et Gmsh 4.13.1 dans `build/tools` si nécessaire. Le
+  [guide Windows](docs/WINDOWS.md) détaille les dépendances et le mode hors ligne.
+- Sous macOS, installer les outils en ligne de commande Xcode, puis
+  `brew install cmake ninja libomp sfml gmsh`. CMake cherche les préfixes
+  Homebrew Apple Silicon et Intel et accepte aussi `CMAKE_PREFIX_PATH`.
+- Sous Linux, prévoir un compilateur C++20 avec OpenMP, CMake, Make ou Ninja,
+  SFML 3 et Gmsh. Les tests de scripts utilisent Bash et Python 3.
+
+Pour tester les binaires en excluant le calcul d'optimisation du profil,
+utiliser la commande suivante. Remplacer `release` par `debug` si nécessaire.
+
+```sh
+ctest --preset release -E '^pde_naca_optimization_integration_tests$'
+```
+
+La suite complète `ctest --preset release` inclut ce calcul si Gmsh est présent.
 
 OpenMP est requis par défaut. `pde_solve` et `pde_fsi` acceptent
 `--threads <n>` ; la valeur `0` est le défaut. Si `OMP_NUM_THREADS` est défini,
@@ -129,7 +177,7 @@ OMP_NUM_THREADS=4 ./cases/naca_multilevel/run.sh high-angle 25 0.06 schlieren vo
 
 La dernière commande force l'oracle séquentiel. CTest impose automatiquement
 `OMP_NUM_THREADS=1` à toutes les suites ordinaires ; un test séparé exécute le
-même calcul à un, quatre et six threads et exige une solution bit à bit
+même calcul à un, quatre, six et huit threads et exige une solution bit à bit
 identique.
 Une machine sans OpenMP peut encore construire le chemin séquentiel
 explicitement :
@@ -142,7 +190,7 @@ cmake --build build/no-openmp
 La campagne indépendante de gradients et ses commandes reproductibles sont
 décrites dans [verification/gradients/README.md](verification/gradients/README.md).
 
-Validation mémoire :
+Validation mémoire avec GCC ou Clang et les runtimes ASan et UBSan
 
 ```sh
 cmake --preset sanitizers
@@ -150,8 +198,8 @@ cmake --build --preset sanitizers
 ctest --preset sanitizers
 ```
 
-SFML 3 est détectée automatiquement pour le visualiseur. Le solveur et les
-sorties VTK restent compilables sans interface graphique :
+SFML 3 est requise lorsque le visualiseur est activé. Pour choisir
+explicitement une compilation sans interface graphique, utiliser ces commandes.
 
 ```sh
 cmake -S . -B build/no-live -G Ninja -DPDE_ENABLE_LIVE_VIEWER=OFF

@@ -22,6 +22,9 @@
 #include <unistd.h>
 
 extern char** environ;
+#elif defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
 #endif
 
 namespace pde::app {
@@ -71,10 +74,12 @@ void remove_partial_output(const std::filesystem::path& path) noexcept {
     static_cast<void>(std::filesystem::remove(path, error));
 }
 
+#if defined(__unix__) || defined(__APPLE__)
 [[noreturn]] void throw_execution_system_error(int error, const std::string& context) {
     const std::error_code code(error, std::generic_category());
     throw GmshExecutionError(context + " : " + code.message());
 }
+#endif
 
 void run_without_shell(std::vector<std::string> arguments) {
 #if defined(__unix__) || defined(__APPLE__)
@@ -116,6 +121,39 @@ void run_without_shell(std::vector<std::string> arguments) {
                                  std::to_string(WTERMSIG(process_status)));
     }
     throw GmshExecutionError("Gmsh a terminé dans un état inconnu");
+#elif defined(_WIN32)
+    // Arguments limités à des noms de fichiers et nombres. Les guillemets ne
+    // sont pas autorisés dans un nom Windows. Aucun shell n'est invoqué.
+    std::wstring command;
+    for (const auto& argument : arguments) {
+        if (argument.find('"') != std::string::npos || argument.ends_with('\\')) {
+            throw GmshExecutionError("argument Gmsh Windows invalide");
+        }
+        if (!command.empty()) {
+            command += L' ';
+        }
+        command += L'"' + std::filesystem::path(argument).wstring() + L'"';
+    }
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                        nullptr, &startup, &process)) {
+        const auto error = GetLastError();
+        throw GmshExecutionError("lancement de Gmsh impossible, erreur Windows " +
+                                 std::to_string(error));
+    }
+    CloseHandle(process.hThread);
+    DWORD status{};
+    const bool finished = WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0 &&
+                          GetExitCodeProcess(process.hProcess, &status);
+    CloseHandle(process.hProcess);
+    if (!finished) {
+        throw GmshExecutionError("attente de Gmsh impossible");
+    }
+    if (status != 0) {
+        throw GmshExecutionError("Gmsh a terminé avec le code " + std::to_string(status));
+    }
 #else
     static_cast<void>(arguments);
     throw GmshExecutionError("le runner Gmsh exige une plateforme POSIX");

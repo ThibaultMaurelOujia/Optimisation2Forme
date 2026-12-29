@@ -38,7 +38,7 @@ change l'ordre local des sommes. Les quatre gradients conservatifs P2 partagent
 une seule région parallèle. Pour Vreman, le premier résidu réutilise la
 reconstruction et la viscosité SGS déjà calculées par le pas stable. La suite
 CTest ordinaire reste à un thread et `openmp_reproducibility_tests.cpp` exige
-l'identité bit à bit après trois pas à un, quatre et six threads.
+l'identité bit à bit après trois pas à un, quatre, six et huit threads.
 
 Aux bords, le stencil reste unilatéral et topologique. Une normalisation affine
 locale préserve le conditionnement sur les couches très anisotropes ; aucun

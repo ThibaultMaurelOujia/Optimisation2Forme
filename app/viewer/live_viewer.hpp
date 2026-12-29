@@ -59,6 +59,7 @@ class LiveViewer {
     [[nodiscard]] bool wants_update(std::size_t step, bool force = false);
     void wait_until_closed();
     [[nodiscard]] bool is_open() const noexcept;
+    [[nodiscard]] std::size_t displayed_frames() const noexcept { return displayed_frames_; }
 
    private:
     void build_surface_geometry();
@@ -81,6 +82,7 @@ class LiveViewer {
     double reference_dynamic_pressure_{0.0};
     LiveViewerOptions options_;
     sf::RenderWindow window_;
+    std::size_t displayed_frames_{0U};
     sf::VertexArray surface_{sf::PrimitiveType::Triangles};
     sf::VertexArray structural_surface_{sf::PrimitiveType::Triangles};
     sf::VertexArray boundary_edges_{sf::PrimitiveType::Lines};

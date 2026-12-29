@@ -13,7 +13,8 @@ CMake fixe `OMP_NUM_THREADS=1` et `OMP_DYNAMIC=FALSE` pour toutes les suites
 CTest : les oracles numériques restent donc séquentiels. Le test
 `openmp_reproducibility_tests.cpp` déroge volontairement à ce réglage via l'API
 du runtime : il exécute trois pas Navier–Stokes visqueux avec Vreman à un,
-quatre puis six threads et compare chaque `double` bit à bit. En compilation
+quatre, six puis huit threads. Il contrôle la taille de l'équipe dans une
+région OpenMP et compare chaque `double` bit à bit. En compilation
 `PDE_ENABLE_OPENMP=OFF`, il vérifie seulement le chemin séquentiel explicite.
 
 Les oracles Python indépendants, avec SVD NumPy et Delaunay/Qhull, vivent sous
@@ -206,3 +207,13 @@ et reste un smoke de câblage, pas un benchmark physique.
 1. contrats unitaires rapides ;
 2. vérification numérique avec solutions exactes/manufacturées ;
 3. benchmarks physiques externes, plus lourds et non versionnés.
+
+## Forme libre
+
+`free_form_profile_tests.cpp` vérifie les déplacements indépendants sur les
+deux faces du profil, le caractère normal, les ancrages, l'épaisseur et les
+rejets pour 3, 10 et 24 contrôles par côté. `free_form_output_tests.cpp`
+contrôle le retour MSH, les tags, l'ordre du contour et le refus d'écrasement.
+Le test d'intégration NACA vérifie également un cas à 10 variables, les
+21 évaluations centrées, un pas Armijo et les journaux. Son unique pas CFD
+par évaluation sert à tester l'orchestration et ne qualifie pas les forces.

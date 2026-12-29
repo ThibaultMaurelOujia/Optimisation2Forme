@@ -241,8 +241,25 @@ au premier résidu. Le SpMV CSR FEM est parallèle pour les systèmes d'au moins
 4 096 inconnues, mais les produits scalaires du CG restent séquentiels afin de
 conserver exactement sa trajectoire et parce que leur parallélisation ralentit
 le cas P2 r2 mesuré. Les tests ordinaires fixent un thread et un test spécialisé
-compare bit à bit les trajectoires CFD à un, quatre et six threads.
+compare bit à bit les trajectoires CFD à un, quatre, six et huit threads.
 
 Des variantes AoS, SoA et AoSoA seront comparées par benchmark. Le SoA actuel
 est le choix de référence pour les balayages par composante ; ce choix pourra
 être spécialisé sans changer l'API publique des champs.
+
+## Profil libre et suivi
+
+La couche `app` construit le profil et exporte ses maillages. Le noyau expose
+deux observateurs facultatifs sans dépendance graphique. Le solveur publie
+les échantillons stationnaires aux intervalles déjà prévus. L'optimiseur
+publie la solution initiale puis les points acceptés. Les scripts Python de
+lancement et de consultation accèdent uniquement aux sorties du processus.
+
+## Construction et entrées
+
+Le fichier CMake racine configure la plateforme. Les modules dans `cmake/`
+répartissent les dépendances, le cœur, les applications et les tests.
+Les exécutables sont groupés par usage dans [app](../app/README.md).
+Les dossiers `cases`, `meshes` et `verification` gardent leurs chemins pour
+préserver les scripts, manifestes et références existants.
+Le projet acoustique structuré reste autonome dans `acoustics3d`.

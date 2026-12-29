@@ -96,3 +96,10 @@ dérivées de forme restent dans la couche d'application. L'option
 `--gradient-method adjoint` sélectionne ce chemin et réemploie le L-BFGS
 borné. Les différences finies totales restent disponibles pour contrôler
 les sensibilités. Voir [la méthode et ses tests](../../docs/SHAPE_OPTIMIZATION.md).
+
+## Suivi des points retenus
+
+`AcceptedDesignObserver` reçoit le numéro d'itération, les coordonnées
+normalisées et l'objectif du point initial faisable, puis de chaque point
+accepté avec gradient disponible. Les essais intermédiaires, maillages
+perturbés et points rejetés n'appellent jamais cet observateur.

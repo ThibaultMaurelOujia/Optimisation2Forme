@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include "free_form_output.hpp"
+#include "free_form_profile.hpp"
 #include "gmsh_naca_runner.hpp"
 #include "pde/mesh/mesh.hpp"
 #include "pde/mesh/mesh_quality.hpp"
@@ -185,7 +187,7 @@ class CandidateInfeasible : public std::runtime_error {
 
 struct EvaluationRecord {
     std::size_t id{0U};
-    NormalizedNacaDesign normalized{};
+    std::vector<double> normalized;
     NacaPhysicalDesign physical{};
     std::string status;
     std::string message;
@@ -209,7 +211,7 @@ struct PrimalState {
     FlowField state;
 };
 
-bool same_design(std::span<const double> point, const NormalizedNacaDesign& cached) {
+bool same_design(std::span<const double> point, std::span<const double> cached) {
     return std::equal(
         point.begin(), point.end(), cached.begin(), cached.end(), [](double lhs, double rhs) {
             return std::bit_cast<std::uint64_t>(lhs) == std::bit_cast<std::uint64_t>(rhs);
@@ -306,7 +308,42 @@ std::filesystem::path naca_optimization_temporary_root() {
     return normalize_directory(std::filesystem::absolute(std::filesystem::temp_directory_path()));
 }
 
+void FreeFormOptions::validate() const {
+    reference.validate();
+    if (controls_per_side < 3U || controls_per_side > 24U ||
+        !(max_displacement > 0.0 && max_displacement <= 0.1)) {
+        throw std::invalid_argument(
+            "forme libre : 3 à 24 contrôles par côté et amplitude dans ]0, 0.1]");
+    }
+}
+
+std::vector<VariableBounds> NacaFlowOptimizationOptions::design_bounds() const {
+    if (free_form) {
+        free_form->validate();
+        return std::vector<VariableBounds>(2U * free_form->controls_per_side, {0.0, 1.0});
+    }
+    const auto bounds = normalized_naca_design_bounds();
+    return {bounds.begin(), bounds.end()};
+}
+
+std::vector<double> NacaFlowOptimizationOptions::initial_variables(
+    const NacaPhysicalDesign& initial) const {
+    if (free_form) {
+        free_form->validate();
+        return std::vector<double>(2U * free_form->controls_per_side, 0.5);
+    }
+    const auto point = normalize_naca_design(initial);
+    return {point.begin(), point.end()};
+}
+
 void NacaFlowOptimizationOptions::validate() const {
+    if (free_form) {
+        free_form->validate();
+        if (geometry_angle_degrees != 0.0) {
+            throw std::invalid_argument(
+                "le profil libre utilise une corde horizontale, orienter le flux pour l'incidence");
+        }
+    }
     if (gmsh_executable.empty() || geometry_path.empty() || work_directory.empty()) {
         throw std::invalid_argument("chemins incomplets pour l'optimisation NACA");
     }
@@ -384,19 +421,49 @@ struct NacaFlowObjective::Implementation {
         if (!evaluations_csv) {
             throw std::runtime_error("création du journal evaluations.csv impossible");
         }
+        evaluations_csv << "evaluation,status,";
+        if (options.free_form) {
+            const auto& config = *options.free_form;
+            for (const auto* side : {"upper", "lower"}) {
+                for (std::size_t i = 0; i < config.controls_per_side; ++i) {
+                    evaluations_csv << side << '_' << i << "_norm,";
+                }
+            }
+            evaluations_csv << "reference_m,reference_p,reference_t,";
+            const auto& base = config.reference;
+            GmshNacaMeshRequest request;
+            request.gmsh_executable = options.gmsh_executable;
+            request.geometry_path = options.geometry_path;
+            request.output_path = options.work_directory / "reference.msh";
+            request.parameters = {base.maximum_camber, base.camber_position, base.thickness_ratio,
+                                  0.0, options.resolution_factor};
+            auto mesh = generate_naca_multiblock_mesh(request);
+            topology.emplace(mesh);
+            profile.emplace(std::move(mesh), config.controls_per_side, config.max_displacement);
+            progress.open(options.work_directory / "progress.csv");
+            progress << "evaluation,step,residual_maximum,cl,cd\n"
+                     << std::setprecision(17) << std::flush;
+            if (!progress) {
+                throw std::runtime_error("création de progress.csv impossible");
+            }
+        } else {
+            evaluations_csv
+                << "m_norm,p_norm,t_norm,maximum_camber,camber_position,thickness_ratio,";
+        }
         evaluations_csv
-            << "evaluation,status,m_norm,p_norm,t_norm,maximum_camber,camber_position,"
-               "thickness_ratio,nodes,cells,quad_quality_min,nonorthogonality_max_deg,"
+            << "nodes,cells,quad_quality_min,nonorthogonality_max_deg,"
                "skewness_max,expansion_max,steps,time,residual_maximum,cl,cd,objective,message\n";
         evaluations_csv.flush();
     }
 
     void append_record(const EvaluationRecord& record) {
-        evaluations_csv << record.id << ',' << record.status << ',' << std::setprecision(17)
-                        << record.normalized[0] << ',' << record.normalized[1] << ','
-                        << record.normalized[2] << ',' << record.physical.maximum_camber << ','
-                        << record.physical.camber_position << ',' << record.physical.thickness_ratio
-                        << ',' << record.node_count << ',' << record.cell_count << ',';
+        evaluations_csv << record.id << ',' << record.status << ',' << std::setprecision(17);
+        for (const double value : record.normalized) {
+            evaluations_csv << value << ',';
+        }
+        evaluations_csv << record.physical.maximum_camber << ',' << record.physical.camber_position
+                        << ',' << record.physical.thickness_ratio << ',' << record.node_count << ','
+                        << record.cell_count << ',';
         write_optional_double(evaluations_csv, record.minimum_quadrilateral_quality);
         evaluations_csv << ',';
         write_optional_double(evaluations_csv, record.maximum_internal_nonorthogonality_degrees);
@@ -421,6 +488,18 @@ struct NacaFlowObjective::Implementation {
         }
     }
 
+    NacaPhysicalDesign reference_design(std::span<const double> point) const {
+        if (!options.free_form) {
+            return denormalize_naca_design(point);
+        }
+        if (point.size() != 2U * options.free_form->controls_per_side ||
+            !std::all_of(point.begin(), point.end(),
+                         [](double x) { return finite_in_closed_interval(x, 0.0, 1.0); })) {
+            throw std::invalid_argument("coordonnées normalisées de forme libre invalides");
+        }
+        return options.free_form->reference;
+    }
+
     [[nodiscard]] Mesh2d make_mesh(EvaluationRecord& record, const std::string& stem) {
         const auto& physical = record.physical;
         GmshNacaMeshRequest request;
@@ -433,7 +512,18 @@ struct NacaFlowObjective::Implementation {
 
         Mesh2d mesh;
         try {
-            mesh = generate_naca_multiblock_mesh(request);
+            if (profile) {
+                mesh = profile->deform(record.normalized);
+                // Les stencils adjoints utilisent les maillages en mémoire.
+                if (record.id != 0U) {
+                    write_free_form_mesh(mesh, request.output_path);
+                    write_free_form_contour(mesh, options.work_directory / (stem + "_contour.csv"));
+                }
+            } else {
+                mesh = generate_naca_multiblock_mesh(request);
+            }
+        } catch (const FreeFormInfeasible& error) {
+            throw CandidateInfeasible(error.what());
         } catch (const GmshExecutionError&) {
             throw;
         } catch (const NacaMeshValidationError& error) {
@@ -496,7 +586,7 @@ struct NacaFlowObjective::Implementation {
 
     [[nodiscard]] ObjectiveValue evaluate(std::span<const double> normalized_design,
                                           bool force_retain = false) {
-        const NacaPhysicalDesign physical = denormalize_naca_design(normalized_design);
+        const NacaPhysicalDesign physical = reference_design(normalized_design);
         if (statistics.attempted_evaluation_count >= options.maximum_evaluations) {
             throw EvaluationBudgetExceeded("budget maximal d'évaluations CFD atteint");
         }
@@ -505,7 +595,7 @@ struct NacaFlowObjective::Implementation {
         ++statistics.attempted_evaluation_count;
         EvaluationRecord record;
         record.id = statistics.attempted_evaluation_count;
-        std::copy(normalized_design.begin(), normalized_design.end(), record.normalized.begin());
+        record.normalized.assign(normalized_design.begin(), normalized_design.end());
         record.physical = physical;
         const std::string stem = evaluation_stem(record.id);
 
@@ -523,8 +613,21 @@ struct NacaFlowObjective::Implementation {
                 std::move(boundaries.conditions), reference_state);
             CompressibleSolver solver(mesh, std::move(spatial_operator), options.gas);
             solver.initialize([reference_state](Vec2) { return reference_state; });
+            StationarySampleObserver observe;
+            if (options.free_form) {
+                observe = [&](const StationaryHistorySample& sample) {
+                    progress << record.id << ',' << sample.accepted_step_count << ','
+                             << sample.residuals.maximum() << ','
+                             << sample.loads.total.lift_coefficient << ','
+                             << sample.loads.total.drag_coefficient << '\n'
+                             << std::flush;
+                    if (!progress) {
+                        throw std::runtime_error("écriture de progress.csv impossible");
+                    }
+                };
+            }
             const StationaryRunResult stationary_result = solver.run_until_stationary(
-                options.stationary, aerodynamic_reference, boundaries.airfoil_tags);
+                options.stationary, aerodynamic_reference, boundaries.airfoil_tags, {}, observe);
 
             record.step_count = stationary_result.statistics.step_count;
             record.time = stationary_result.statistics.final_time;
@@ -575,6 +678,9 @@ struct NacaFlowObjective::Implementation {
             throw;
         }
 
+        if (options.free_form) {
+            feasible.push_back(record);
+        }
         ++statistics.feasible_evaluation_count;
         append_record(record);
         return {record.objective};
@@ -582,7 +688,7 @@ struct NacaFlowObjective::Implementation {
 
     [[nodiscard]] ObjectiveEvaluation evaluate_adjoint(
         std::span<const double> design, const FiniteDifferenceObjectiveOptions& shape_options) {
-        static_cast<void>(denormalize_naca_design(design));
+        static_cast<void>(reference_design(design));
         shape_options.validate(design.size());
         if ((!primal.has_value() || !same_design(design, primal->record.normalized)) &&
             !evaluate(design, true).is_feasible()) {
@@ -623,7 +729,8 @@ struct NacaFlowObjective::Implementation {
                 return {base.record.objective};
             }
             EvaluationRecord record;
-            record.physical = denormalize_naca_design(point);
+            record.physical = reference_design(point);
+            record.normalized.assign(point.begin(), point.end());
             ++shape_mesh_count;
             const std::string stem = evaluation_stem(base.record.id) + "_adjoint_" +
                                      std::to_string(gradient_id) + "_shape_" +
@@ -655,7 +762,7 @@ struct NacaFlowObjective::Implementation {
             }
             return {objective - static_cast<double>(correction)};
         };
-        const auto bounds = normalized_naca_design_bounds();
+        const auto bounds = options.design_bounds();
         const FiniteDifferenceObjective shape_derivative(frozen_lagrangian, bounds, shape_options);
         auto result = shape_derivative.value_and_gradient(design);
         append_adjoint_record(base.record.id, gradient_id, adjoint, shape_mesh_count,
@@ -683,6 +790,33 @@ struct NacaFlowObjective::Implementation {
         }
     }
 
+    void record_accepted(std::size_t iteration, std::span<const double> design, double objective) {
+        if (!options.free_form) {
+            return;
+        }
+        const auto found =
+            std::find_if(feasible.rbegin(), feasible.rend(), [&](const EvaluationRecord& record) {
+                return same_design(design, record.normalized) && record.objective == objective;
+            });
+        if (found == feasible.rend()) {
+            throw std::logic_error("point accepté sans évaluation CFD correspondante");
+        }
+        if (!accepted.is_open()) {
+            accepted.open(options.work_directory / "accepted.csv");
+            accepted << "iteration,evaluation,objective,cl,cd\n" << std::setprecision(17);
+        }
+        accepted << iteration << ',' << found->id << ',' << objective << ','
+                 << found->lift_coefficient << ',' << found->drag_coefficient << '\n'
+                 << std::flush;
+        if (!accepted) {
+            throw std::runtime_error("écriture de accepted.csv impossible");
+        }
+    }
+
+    std::optional<FreeFormProfile> profile;
+    std::ofstream progress;
+    std::ofstream accepted;
+    std::vector<EvaluationRecord> feasible;
     NacaFlowOptimizationOptions options;
     NacaFlowObjectiveStatistics statistics;
     std::optional<MeshTopology> topology;
@@ -707,6 +841,11 @@ ObjectiveEvaluation NacaFlowObjective::evaluate_adjoint(
     std::span<const double> normalized_design,
     const FiniteDifferenceObjectiveOptions& shape_difference_options) {
     return implementation_->evaluate_adjoint(normalized_design, shape_difference_options);
+}
+
+void NacaFlowObjective::record_accepted(std::size_t iteration, std::span<const double> design,
+                                        double objective) {
+    implementation_->record_accepted(iteration, design, objective);
 }
 
 ScalarObjective NacaFlowObjective::as_scalar_objective() {

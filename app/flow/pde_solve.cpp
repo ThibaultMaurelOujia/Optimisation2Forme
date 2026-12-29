@@ -838,6 +838,8 @@ int main(int argc, char** argv) {
                 live_viewer->update(statistics.final_step_count, statistics.final_time,
                                     solver.solution(), true);
             }
+            std::cout << "SFML : " << live_viewer->displayed_frames()
+                      << " images affichées pendant le calcul.\n";
             if (command_line.live_hold && live_viewer->is_open()) {
                 std::cout << "Fermez la fenêtre temps réel ou appuyez sur Échap pour terminer.\n";
                 live_viewer->wait_until_closed();

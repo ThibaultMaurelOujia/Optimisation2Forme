@@ -1,7 +1,76 @@
-# Compiler et optimiser sous Windows avec WSL2
+# Compiler et tester sous Windows
 
-L'optimiseur lance Gmsh avec les API de processus POSIX. Sous Windows, utiliser
-Ubuntu 24.04 dans WSL2. Gmsh, CMake et le compilateur doivent être installés
+## Compilation native
+
+Installer CMake 3.25 ou plus récent et les outils C++ x64 de Visual Studio
+2022 avec le SDK Windows. Installer Git pour Windows avec Git Bash et Python 3
+pour les tests d'intégration. Depuis PowerShell, à la racine du dépôt, utiliser
+les mêmes commandes que sous macOS ou Linux.
+
+```powershell
+cmake --workflow --preset release
+cmake --workflow --preset debug
+```
+
+Le premier appel construit `build/release` et le second `build/debug`.
+Chacun fournit `pde_solve.exe`, `pde_mesh_quality.exe`, `pde_fsi.exe`,
+`pde_transfer_checkpoint.exe` et `pde_optimize_naca.exe`. Aucune simulation
+ne démarre à la compilation. Pour régler le nombre de tâches, séparer
+`cmake --preset release` et `cmake --build --preset release --parallel 4`.
+Le solveur utilise sa propre option `--threads`.
+
+## Dépendances
+
+Le même projet CMake détecte le système et le compilateur. MSVC utilise
+[OpenMP LLVM](https://learn.microsoft.com/en-us/cpp/build/reference/openmp-enable-openmp-2-0-support?view=msvc-170)
+pour les indices non signés et les réductions `min`. La DLL de développement
+fournie par Visual Studio est copiée localement avec les DLL SFML. Conserver
+la DLL OpenMP pour un usage local sur cette installation de développement.
+
+Les préréglages recherchent d'abord les bibliothèques et outils disponibles.
+Sous Windows x64 avec MSVC, si un paquet manque, CMake vérifie l'empreinte
+SHA-256 de son archive avant extraction dans `build/tools`.
+
+- [SFML 3.0.2 pour Visual Studio 2022](https://www.sfml-dev.org/download/sfml/3.0.2/)
+  fournit Graphics, Window et System sous `build/tools/SFML-3.0.2`.
+- [Gmsh 4.13.1](https://gmsh.info/bin/Windows/gmsh-4.13.1-Windows64.zip)
+  fournit `build/tools/gmsh-4.13.1-Windows64/gmsh.exe`. L'optimiseur utilise
+  le chemin détecté et accepte un autre exécutable avec `--gmsh`.
+
+Pour travailler hors ligne avec ses propres installations, utiliser
+`cmake --preset release -DPDE_FETCH_MISSING_TOOLS=OFF` puis
+`cmake --build --preset release`. Ajouter si nécessaire
+`-DCMAKE_PREFIX_PATH=D:/libs/SFML` et
+`-DPDE_GMSH_EXECUTABLE=D:/outils/gmsh.exe` à la configuration.
+OpenMP et SFML sont requis par défaut. Sans Gmsh, les tests qui l'utilisent
+ne sont pas enregistrés et l'optimisation NACA nécessite un chemin explicite.
+
+## Suivi du profil libre
+
+Depuis la racine, `py tools/run_free_form.py --dry-run` vérifie la commande.
+Sans `--dry-run`, le solveur Release démarre avec la fenêtre Tkinter.
+Le [mode libre](SHAPE_OPTIMIZATION.md#déformation-libre) conserve le profil NACA
+comme référence et déplace indépendamment les deux côtés du contour.
+
+## Vérification sans optimisation
+
+```powershell
+ctest --preset release -E '^pde_naca_optimization_integration_tests$'
+ctest --preset debug -E '^pde_naca_optimization_integration_tests$'
+.\build\release\pde_solve.exe --threads 8 --nx 64 --ny 48 --time 0.00024 --mach 0.2 --viscosity 1.8e-5 --sgs-model vreman --live --live-field density --live-every 1 --live-no-hold --output build/carre.vtk
+```
+
+Avec Gmsh, Git Bash et Python, CTest recense 27 tests. Le filtre ci-dessus
+en exécute 26 et laisse de côté le pas d'optimisation sur un profil.
+L'exemple graphique affiche le calcul sur un carré. Le programme indique le
+nombre de threads et le nombre d'images affichées. Les paramètres du
+[profil droit de référence](SHAPE_OPTIMIZATION.md#profil-droit-de-référence)
+sont distincts du cas à forte incidence.
+
+## Variante Linux avec WSL2
+
+Pour compiler dans un environnement Linux, installer Ubuntu 24.04 dans WSL2.
+Gmsh, CMake et le compilateur doivent être installés
 dans Ubuntu. Ce parcours utilise le CPU et OpenMP.
 
 ## Installer les outils
@@ -25,7 +94,7 @@ git clone https://github.com/ThibaultMaurelOujia/Optimisation2Forme.git
 cd Optimisation2Forme
 cmake --preset release -DPDE_ENABLE_LIVE_VIEWER=OFF
 cmake --build --preset release --parallel
-ctest --preset release --output-on-failure -R 'adjoint|optimization|gmsh_naca'
+ctest --preset release -E '^pde_naca_optimization_integration_tests$'
 ```
 
 L'option de compilation désactive le visualiseur SFML. Les sorties VTK
@@ -40,6 +109,8 @@ run_dir="$(mktemp -d)/run"
 OMP_NUM_THREADS=4 ./build/release/pde_optimize_naca \
   --work-directory "$run_dir" \
   --gradient-method adjoint \
+  --geometry meshes/naca2412_multiblock.geo --initial-m 0 --initial-p 0.4 --initial-t 0.12 \
+  --angle-of-attack 0 --mach 0.3 --viscosity 1.8e-5 \
   --resolution 0.5 \
   --target-lift 0.2 \
   --max-steps 160000 \

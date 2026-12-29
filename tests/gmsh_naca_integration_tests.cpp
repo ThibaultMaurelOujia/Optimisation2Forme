@@ -11,6 +11,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include "gmsh_naca_runner.hpp"
 
@@ -165,7 +166,7 @@ void require_rising_high_angle_outlet(const pde::Mesh2d& mesh) {
 
 void test_two_shapes_keep_topology_and_change_geometry(const TemporaryDirectory& temporary) {
     const auto first_request =
-        make_request(temporary.path() / "naca-a.msh", pde::app::NacaMultiblockParameters{});
+        make_request(temporary.path() / "naca a & b.msh", pde::app::NacaMultiblockParameters{});
     const auto second_request =
         make_request(temporary.path() / "naca-b.msh", {0.035, 0.5, 0.14, -2.5, 1.0});
 
@@ -240,14 +241,9 @@ void test_high_angle_final_rotation_is_rigid(const TemporaryDirectory& temporary
 }
 
 void test_nonzero_exit_code_is_reported_and_partial_output_removed(
-    const TemporaryDirectory& temporary) {
-    const std::filesystem::path false_executable = "/usr/bin/false";
-    if (!std::filesystem::is_regular_file(false_executable)) {
-        return;
-    }
-
-    auto request = make_request(temporary.path() / "failed.msh", {});
-    request.gmsh_executable = false_executable;
+    const TemporaryDirectory& temporary, const std::filesystem::path& test_executable) {
+    auto request = make_request(temporary.path() / "failed output.msh", {});
+    request.gmsh_executable = test_executable;
     bool rejected = false;
     try {
         static_cast<void>(pde::app::generate_naca_multiblock_mesh(request));
@@ -282,7 +278,19 @@ void test_existing_output_is_preserved(const TemporaryDirectory& temporary) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    // Ce même binaire peut jouer le rôle d'un Gmsh en échec, y compris sans /usr/bin/false.
+    if (argc > 1 && std::string_view(argv[1]) == "-2") {
+        for (int index = 2; index + 1 < argc; ++index) {
+            if (std::string_view(argv[index]) == "-o") {
+                std::ofstream partial(argv[index + 1]);
+                partial << "maillage incomplet";
+                partial.close();
+                return partial ? 1 : 2;
+            }
+        }
+        return 2;
+    }
     try {
         const TemporaryDirectory temporary;
         test_two_shapes_keep_topology_and_change_geometry(temporary);
@@ -293,7 +301,8 @@ int main() {
         std::cout << "[OK] forte incidence montante et sortie inclinée vers le haut\n";
         test_high_angle_final_rotation_is_rigid(temporary);
         std::cout << "[OK] rotation finale rigide du cas forte incidence\n";
-        test_nonzero_exit_code_is_reported_and_partial_output_removed(temporary);
+        test_nonzero_exit_code_is_reported_and_partial_output_removed(
+            temporary, std::filesystem::absolute(argv[0]));
         std::cout << "[OK] code retour du processus et nettoyage partiel\n";
         test_existing_output_is_preserved(temporary);
         std::cout << "[OK] refus d'écraser une sortie existante\n";

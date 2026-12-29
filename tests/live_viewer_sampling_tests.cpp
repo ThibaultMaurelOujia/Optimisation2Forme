@@ -9,9 +9,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include "../app/live_viewer_sampling.hpp"
-#include "../app/live_viewer_scalars.hpp"
-#include "../app/structural_display.hpp"
+#include "../app/viewer/live_viewer_sampling.hpp"
+#include "../app/viewer/live_viewer_scalars.hpp"
+#include "../app/viewer/structural_display.hpp"
 
 namespace {
 

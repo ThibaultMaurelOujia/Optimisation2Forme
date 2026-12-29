@@ -505,11 +505,19 @@ void QuadraticCellAverageGradient::compute_compressible(
             "les champs du gradient P2 compressible ne doivent pas s'aliaser");
     }
 
+#if PDE_HAS_OPENMP && defined(_MSC_VER) && !defined(__clang__)
+    // MSVC ne traite pas collapse(2). Chaque cellule garde ses quatre
+    // composantes et le même ordre de sommation des voisins.
+#pragma omp parallel for schedule(dynamic, 256)
+    for (std::size_t cell = 0U; cell < cell_count_; ++cell) {
+        for (std::size_t component = 0U; component < compressible_component_count; ++component) {
+#else
 #if PDE_HAS_OPENMP
 #pragma omp parallel for collapse(2) schedule(dynamic, 256)
 #endif
     for (std::size_t component = 0U; component < compressible_component_count; ++component) {
         for (std::size_t cell = 0U; cell < cell_count_; ++cell) {
+#endif
             double center = cell_averages(component, cell);
             double derivative_x = 0.0;
             double derivative_y = 0.0;
