@@ -60,7 +60,7 @@ une dépendance du solveur C++ et aucune partie de son code n'est copiée.
 
 Le backend GPU du sous-projet `acoustics3d` utilise le runtime CUDA lorsque le
 projet est configuré avec `ACOUSTICS_CUDA=AUTO` ou `ON` et qu'un toolkit
-compatible est installé. Le chemin CPU et le reste du dépôt n'en dépendent pas.
+compatible est installé. Cette configuration est indépendante de la CFD volumique.
 
 - version minimale déclarée : 12.0 ;
 - version testée : aucune dans l'environnement macOS actuel, dépourvu de
@@ -73,3 +73,13 @@ compatible est installé. Le chemin CPU et le reste du dépôt n'en dépendent p
 
 Le toolkit n'est pas redistribué dans ce dépôt. Sa compilation et sa licence
 doivent être vérifiées sur la future machine NVIDIA avant qualification.
+
+## NVIDIA CUDA Toolkit pour les volumes CFD et FEM
+
+Le préréglage optionnel `cuda` utilise NVCC et le runtime du toolkit
+disponible localement, version minimale 11.7, version utilisée sous Windows
+11.7.64. Ces composants permettent la compilation et l'exécution des noyaux
+NVIDIA en mémoire GPU, fonctions absentes de la bibliothèque standard C++20.
+Ils relèvent du NVIDIA CUDA Toolkit End User License Agreement.
+Le dépôt ne fournit ni binaire du toolkit ni pilote. Les préréglages CPU
+restent indépendants de cette dépendance.

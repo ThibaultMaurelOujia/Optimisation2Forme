@@ -144,3 +144,20 @@ git status --short
 
 Le [prototype historique](https://github.com/ThibaultMaurelOujia/Optimisation2Forme/tree/438f5cd30956ccb93b539326a6458d7cb89b6ebc)
 reste accessible dans l'historique du même dépôt.
+
+## Volumes sur GPU NVIDIA
+
+Depuis le terminal PowerShell habituel, compiler avec
+`cmake --workflow --preset cuda`. Cette configuration utilise CMake
+FindCUDAToolkit, le compilateur C++ hôte, NVCC et le runtime dynamique
+du toolkit installé. Le préréglage conserve OpenMP, SFML et Gmsh.
+Le projet appelle NVCC directement pour les deux objets CUDA. Il n'exige
+pas l'installation des extensions Visual Studio NVIDIA.
+
+Le premier matériel utilisé est une RTX 2070, architecture 75, avec le
+toolkit 11.7.64. Pour une autre architecture prise en charge par le toolkit,
+configurer par exemple avec `cmake --preset cuda -DPDE_CUDA_ARCH=86`
+puis construire via `cmake --build --preset cuda`. Une demande CUDA sans SDK
+échoue à la configuration. Les préréglages CPU usuels n'ont pas cette dépendance.
+Les applications et la DLL de développement du runtime se trouvent sous
+`build/cuda`. Voir le [protocole de comparaison](BENCHMARK_VOLUME.md).

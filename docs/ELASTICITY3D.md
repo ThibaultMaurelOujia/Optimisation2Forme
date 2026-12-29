@@ -64,3 +64,31 @@ l'incompressibilité. Le conditionnement dépend aussi du rapport d'aspect
 des éléments. Le modèle ne couvre ni plasticité, ni dynamique, ni
 transfert automatique des efforts CFD. Le couplage historique 2D reste
 dans `pde_fsi`.
+
+## Gradient conjugué sur CUDA
+
+Avec la compilation CUDA, `--backend cuda` délègue au GPU le gradient
+conjugué en double précision, y compris le produit CSR par ligne, le
+préconditionnement de Jacobi, les mises à jour et les réductions à arbre
+fixe. L'hôte garde la construction de la matrice, l'élimination des
+appuis, le contrôle du résidu vrai, le pilotage des scalaires de chaque
+itération et le post-traitement. La matrice et les vecteurs restent sur
+le GPU pendant les itérations. Une reprise avec le résidu vrai en cas de
+dérive recopie le système sur le GPU avec le budget restant.
+
+`--backend cpu` est le choix par défaut. `--backend compare` résout
+successivement le même système sur CPU et GPU, imprime les deux résidus
+vrais et l'écart L² des déplacements, puis traite les résultats CPU pour
+le VTK. Le rapport de temps CPU/GPU concerne la résolution, transferts et
+initialisation CUDA éventuelle inclus, hors assemblage. Les essais à froid
+sont sensibles au coût du contexte CUDA. Le cas de charge nulle peut
+satisfaire la tolérance dès la vérification initiale sur l'hôte.
+
+```sh
+pde_elasticity3d --backend compare --cells 32 --layers 1 --threads 8
+pde_elasticity3d --backend compare --cells 32 --layers 4 --threads 8
+```
+
+`tests/cuda_cg_tests.cpp` propose un système 2×2 exact, une limite à une
+itération et deux comparaisons de déplacements sur une et trois couches.
+Ces vérifications et les mesures de temps restent à exécuter.

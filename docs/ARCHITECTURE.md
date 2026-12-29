@@ -275,3 +275,20 @@ et `z_max_tag` identifient les deux extrémités. Le maillage conserve volumes,
 aires, normales et adjacences CSR. `pde_volume` lie le cœur existant et réunit
 ce maillage, la sortie VTK, la mécanique et les opérateurs de `src/volume/`.
 `app/volume` contient les deux points d'entrée.
+
+## Accélération optionnelle
+
+`cmake/Cuda.cmake` déclare le choix de compilation `PDE_ENABLE_CUDA`.
+Les objets C++17 de NVCC et les classes C++20 côté hôte échangent des vues
+sans propriétaire. `src/volume/kernels.hpp` et `include/pde/volume/flux.hpp`
+sont partagés par les deux boucles de calcul. La géométrie, les stencils CSR,
+les états et les flux résident sur la carte pendant la marche en temps.
+Le premier échec est mémorisé sur la carte, contrôlé tous les 256 pas au
+plus tard et au dernier pas. La routine ne restitue aucun champ en échec.
+La réduction de CFL à deux niveaux se fait sur GPU. Les efforts et la
+sortie VTK sont calculés sur l'hôte à la fin.
+
+Le solveur de [mécanique](ELASTICITY3D.md) accélère le gradient conjugué
+préconditionné. La préparation de la matrice, les conditions de Dirichlet,
+le contrôle du résidu vrai et le calcul des contraintes restent sur CPU.
+Le mode GPU ne bascule pas silencieusement sur le solveur CPU.

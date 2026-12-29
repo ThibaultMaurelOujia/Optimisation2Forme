@@ -43,7 +43,8 @@ sont des symétries. La vitesse normale initiale y est nulle dans la CLI.
 | `--pulse` | Désactivé. Ajoute une perturbation gaussienne de pression sur le carré |
 | `--first-order` | Désactivé. Convection centrée par cellule sans reconstruction des traces |
 | `--vtk` | Aucun fichier par défaut. Sortie explicite de la densité et de la vitesse |
-| `--backend` | `cpu` |
+| `--backend` | `cpu` par défaut, `cuda` ou `compare` avec la compilation CUDA |
+| `--repeat` | 1 par défaut. Médiane des répétitions de chaque backend depuis le même état initial |
 
 La sortie JSON donne les temps en secondes. Le temps physique est la somme
 des pas. Les coefficients sont calculés sur l'ensemble des parois solides
@@ -51,6 +52,11 @@ avec une corde de référence de 1 m et la profondeur totale. Sur le carré sans
 paroi ils valent zéro. Les temps de marche excluent notamment le maillage,
 la préparation, les efforts et l'écriture. Le temps total du solveur inclut
 la préparation du calcul et la restitution des champs.
+
+Pour compiler avec CUDA, utiliser `cmake --workflow --preset cuda`.
+En mode `compare`, la sortie VTK de la CFD représente le dernier champ CUDA.
+Le [protocole de comparaison](BENCHMARK_VOLUME.md) décrit les mesures, le
+contrôle numérique et les limites.
 
 ### Portée des vérifications
 

@@ -221,3 +221,11 @@ par évaluation sert à tester l'orchestration et ne qualifie pas les forces.
 ## Volumes
 
 Le groupe CTest `volume` contient la géométrie, la CFD et la mécanique 3D. Voir [le guide](../docs/VOLUME.md).
+
+## Contrôles sur GPU
+
+`pde_cuda_smoke` vérifie le chargement des noyaux sur quatre prismes, un
+pas SSP-RK2 et un système CSR 2 × 2. `pde_cuda_flow_tests` et
+`pde_cuda_cg_tests` comparent les résultats CPU et CUDA sur des cas plus
+larges. Ces trois exécutables exigent le préréglage `cuda` et une carte
+compatible pour leur exécution. Le script de mesure n'est pas une cible CTest.

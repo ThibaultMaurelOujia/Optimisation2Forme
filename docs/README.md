@@ -8,6 +8,8 @@ indiqués dans `README_IA.md`.
 
 [Guide](VOLUME.md) · [Flux compressibles](VOLUME_FLUX.md) · [Solide](ELASTICITY3D.md)
 
+- [Compilation GPU et comparaison CPU/CUDA](BENCHMARK_VOLUME.md)
+
 ## Sources normatives
 
 1. [`NUMERICS.md`](NUMERICS.md) définit les équations, schémas et conditions

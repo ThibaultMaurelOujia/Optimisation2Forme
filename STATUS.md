@@ -15,6 +15,15 @@ compilés en Debug et Release sous MSVC. Les suites numériques en volume
 restent à lancer. Les mesures historiques ci-dessous portent sur les
 solveurs plans et sur le projet acoustique indépendant.
 
+## CUDA volumique
+
+Sous Windows x64, MSVC 2022 et NVCC 11.7.64 compilent la version Release
+CUDA. Sur GeForce RTX 2070, le seul essai exécuté dans le nouveau chemin
+est `pde_cuda_smoke`, réussi avec quatre prismes, un pas CFD et un système
+CSR 2 × 2. Cela établit que les deux familles de noyaux s'exécutent.
+La cohérence CPU/GPU, la convergence, les cas NACA et les temps de calcul
+restent à mesurer. La mécanique conserve un assemblage CPU.
+
 ## Capacités vérifiées
 
 - compilations C++20 avec avertissements stricts. Les 25 suites CTest ont été
@@ -276,7 +285,7 @@ certaines hautes fréquences reste à caractériser par des mesures répétées.
 - adjoint limité à l'objectif stationnaire NACA/NS à viscosité constante.
   La qualification du gradient sur un profil et les mesures de coût par
   raffinement restent ouvertes ;
-- le cœur CFD/FEM généraliste n'a pas de partitionnement, MPI, GPU, AMR, 3D ou
+- le cœur plan historique n'a pas de partitionnement, MPI, GPU, AMR, 3D ou
   éléments courbes ; le sous-projet acoustique 3D/CUDA reste séparé et non
   qualifié sur GPU ;
 - backend FEM limité aux triangles P2 droits, matériau homogène linéaire et
