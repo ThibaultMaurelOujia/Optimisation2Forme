@@ -26,6 +26,9 @@ struct Parameters {
     Primitive reference;
     double cfl;
     bool reconstruct;
+    // Si non nuls, coefficients de régularisation des cinq primitives,
+    // multipliés ensuite par V^(3/2) pour obtenir epsilon².
+    double density_weight{}, speed_weight{}, pressure_weight{};
 };
 
 struct Slope {
@@ -44,9 +47,15 @@ PDE_VOLUME_HD inline Vec offset(const Face& f, Id i) {
     return i == f.owner ? f.offset : flux_detail::scaled_add(f.offset, f.delta, -1.0);
 }
 
-PDE_VOLUME_HD inline double limit(double current, double increment, double low, double high) {
+PDE_VOLUME_HD inline double limit(double current, double increment, double low, double high,
+                                  double eps2) {
     if (increment == 0.0) return current;
-    return ::fmin(current, (increment > 0 ? high : low) / increment);
+    const double allowed = increment > 0 ? high : low;
+    if (eps2 == 0.) return ::fmin(current, allowed / increment);
+    // Limiteur de Venkatakrishnan. Les incréments sont de même signe.
+    const double a2 = allowed * allowed + eps2;
+    const double product = allowed * increment;
+    return ::fmin(current, (a2 + 2. * product) / (a2 + product + 2. * increment * increment));
 }
 
 // Green-Gauss soustrait la valeur centrale pour annuler exactement un champ
@@ -69,11 +78,18 @@ PDE_VOLUME_HD inline Slope slope(Grid m, Id i, const Primitive* q, Parameters p)
     Primitive l{1, 1, 1, 1, 1};
     if (p.reconstruct) {
         using flux_detail::dot;
+        const double v = m.volume[i];
+        const double weight = p.density_weight > 0 ? v * ::sqrt(v) : 0.;
+        const double e_rho = weight * p.density_weight;
+        const double e_speed = weight * p.speed_weight;
+        const double e_p = weight * p.pressure_weight;
         for (Id k = m.offsets[i]; k < m.offsets[i + 1]; ++k) {
             Vec d = offset(m.face[m.faces[k]], i);
-            l = {limit(l.rho, dot(g.rho, d), lo.rho, hi.rho), limit(l.u, dot(g.u, d), lo.u, hi.u),
-                 limit(l.v, dot(g.v, d), lo.v, hi.v), limit(l.w, dot(g.w, d), lo.w, hi.w),
-                 limit(l.p, dot(g.p, d), lo.p, hi.p)};
+            l = {limit(l.rho, dot(g.rho, d), lo.rho, hi.rho, e_rho),
+                 limit(l.u, dot(g.u, d), lo.u, hi.u, e_speed),
+                 limit(l.v, dot(g.v, d), lo.v, hi.v, e_speed),
+                 limit(l.w, dot(g.w, d), lo.w, hi.w, e_speed),
+                 limit(l.p, dot(g.p, d), lo.p, hi.p, e_p)};
         }
     }
     return {g, l};
@@ -113,8 +129,7 @@ PDE_VOLUME_HD inline double local_step(Grid m, Id i, const Flux* flux, double cf
     return cfl * m.volume[i] / sum;
 }
 
-PDE_VOLUME_HD inline State advance(Grid m, Id i, const Flux* flux, double dt, State base,
-                                   State input, bool last) {
+PDE_VOLUME_HD inline State integrated_residual(Grid m, Id i, const Flux* flux) {
     State r{};
     for (Id k = m.offsets[i]; k < m.offsets[i + 1]; ++k) {
         const Id face = m.faces[k];
@@ -127,6 +142,12 @@ PDE_VOLUME_HD inline State advance(Grid m, Id i, const Flux* flux, double dt, St
         r.mz += sign * v.mz;
         r.energy += sign * v.energy;
     }
+    return r;
+}
+
+PDE_VOLUME_HD inline State advance(Grid m, Id i, const Flux* flux, double dt, State base,
+                                   State input, bool last) {
+    const State r = integrated_residual(m, i, flux);
     const double a = dt / m.volume[i];
     State e{input.rho + a * r.rho, input.mx + a * r.mx, input.my + a * r.my, input.mz + a * r.mz,
             input.energy + a * r.energy};

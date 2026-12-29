@@ -125,6 +125,13 @@ MSH et CSV neufs. L'observateur CFD reçoit les échantillons calculés par le
 moniteur stationnaire. L'observateur L-BFGS fournit uniquement les points
 acceptés à l'interface de suivi.
 
+`--backend cpu` utilise par défaut le solveur plan. `--backend volume-cpu`
+et `--backend cuda` utilisent le même [opérateur sur une couche](../docs/VOLUME.md#optimiser-un-profil-sur-une-couche).
+En mode `cuda`, la carte NVIDIA exécute la marche en temps de chaque forme.
+Le CPU contrôle la convergence, calcule l'adjoint et pilote L-BFGS.
+Une compilation sans CUDA refuse explicitement le choix `cuda`. Le fichier
+`backend.txt` identifie le solveur CFD dans le dossier du calcul.
+
 Cette commande lance l'optimisation Navier–Stokes compressible de la famille
 multibloc avec le gradient par différences finies totales.
 
@@ -137,7 +144,8 @@ multibloc avec le gradient par différences finies totales.
 ```
 
 Le choix `--gradient-method adjoint` active l'adjoint discret stationnaire.
-La valeur par défaut est `--gradient-method finite-difference`.
+C'est le défaut avec `--free-form`. La famille NACA à trois paramètres
+utilise par défaut `--gradient-method finite-difference`.
 
 Les trois coordonnées optimisées sont la cambrure maximale `m`, sa position
 `p` et l'épaisseur `t`. Elles sont transformées affinement dans `[0,1]^3` à

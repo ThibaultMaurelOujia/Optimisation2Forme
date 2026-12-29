@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -10,6 +11,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #include "naca_optimization.hpp"
@@ -67,9 +69,10 @@ void require(bool condition, const char* message) {
     }
 }
 
-void test_adjoint_matches_independent_cold_solves() {
+void test_adjoint_matches_independent_cold_solves(pde::app::NacaBackend backend) {
     const TemporaryDirectory temporary;
     pde::app::NacaFlowOptimizationOptions options;
+    options.backend = backend;
     options.gmsh_executable = PDE_TEST_GMSH_EXECUTABLE;
     options.geometry_path = PDE_TEST_NACA_ADJOINT_GEO;
     options.work_directory = temporary.path() / "adjoint";
@@ -137,7 +140,11 @@ void test_adjoint_matches_independent_cold_solves() {
               << optimization.evaluation.value << ", solves CFD=2\n";
 
     options.work_directory = temporary.path() / "reference";
-    options.maximum_evaluations = 2U * initial.size();
+    // Le contrôle directionnel évalue également le centre de son stencil.
+    options.maximum_evaluations = 2U * initial.size() + 3U;
+    // Sur CUDA, comparer le gradient à des marches indépendantes du même
+    // schéma sur CPU, y compris les perturbations de forme.
+    if (backend == pde::app::NacaBackend::Cuda) options.backend = pde::app::NacaBackend::VolumeCpu;
     options.retain_primal_for_adjoint = false;
     pde::app::NacaFlowObjective reference(options);
 
@@ -164,15 +171,43 @@ void test_adjoint_matches_independent_cold_solves() {
         require(std::isfinite(actual) && relative_error <= relative_tolerance,
                 "le gradient adjoint du canal diverge de l'oracle stationnaire");
     }
-    require(reference.statistics().feasible_evaluation_count == 2U * initial.size(),
+    const pde::OptimizationObjective oracle(
+        [&](std::span<const double> x) {
+            const auto v = reference.evaluate(x);
+            if (std::equal(x.begin(), x.end(), initial.begin(), initial.end()))
+                require(v.is_feasible() && std::abs(v.value - baseline.value) < 1e-8,
+                        "valeurs directes différentes au point de base");
+            return v;
+        },
+        [&](std::span<const double> x) {
+            require(std::equal(x.begin(), x.end(), initial.begin(), initial.end()),
+                    "point de référence modifié");
+            return gradient;
+        });
+    const auto directional = pde::check_objective_gradient_direction(
+        oracle, initial, bounds, std::array<double, 3>{1., -0.5, 0.25},
+        {oracle_step, 1e-7, relative_tolerance});
+    std::cout << "Contrôle directionnel : adjoint " << directional.analytic << ", oracle "
+              << directional.finite_difference << ", écart relatif " << directional.relative_error
+              << '\n';
+    require(directional.passed && directional.absolute_error <=
+                                      relative_tolerance * std::abs(directional.finite_difference),
+            "gradient directionnel incohérent sur le canal");
+    require(reference.statistics().feasible_evaluation_count == options.maximum_evaluations,
             "l'oracle ne compte pas les résolutions stationnaires attendues");
 }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
-        test_adjoint_matches_independent_cold_solves();
+        using pde::app::NacaBackend;
+        const std::string_view mode = argc == 1 ? "cpu" : argv[1];
+        require(argc <= 2 && (mode == "cpu" || mode == "volume-cpu" || mode == "cuda"),
+                "moteur inconnu");
+        test_adjoint_matches_independent_cold_solves(mode == "cpu"    ? NacaBackend::Cpu
+                                                     : mode == "cuda" ? NacaBackend::Cuda
+                                                                      : NacaBackend::VolumeCpu);
         std::cout << "[OK] adjoint stationnaire et différences finies sur le canal laminaire\n";
         return 0;
     } catch (const std::exception& error) {

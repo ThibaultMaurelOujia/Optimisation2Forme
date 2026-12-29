@@ -711,11 +711,26 @@ Son état est `u_k = U_k / U_ref_k` et son résidu intégré est
 `r_ik = R_ik / (a_inf L_ref U_ref_k)`. Cette normalisation est indépendante
 de la forme, puisque les références amont et la corde de référence sont
 fixées. Elle s'applique aussi aux résidus sur les maillages perturbés.
-Les colonnes de `∂r/∂u` sont approchées par différences finies centrées
-de l'opérateur complet sur le maillage de référence, avec un pas nominal
-physique `6e-6 max(U_ref_k, |U_ik|)`. Les perturbations restent admissibles
-en densité et pression. Le contrôle `A v` est comparé à deux résidus calculés
-en perturbant simultanément le champ dans une direction indépendante.
+Les colonnes de la jacobienne `A = ∂r/∂u` sont approchées par différences
+finies centrées de l'opérateur complet sur le maillage de référence. Le pas
+physique nominal vaut `h max(U_ref_k, |U_ik|)`, avec `h = 6e-6` pour le
+solveur plan historique et `h = 1e-7` pour la section volumique. Le calcul
+réduit le pas si nécessaire pour conserver densité et pression positives
+des deux côtés. L'option `--fd-step` règle séparément la perturbation de forme.
+
+Le contrôle directionnel perturbe toutes les composantes adimensionnées
+simultanément selon un vecteur déterministe `v`, indépendant de la coloration.
+Il compare la prédiction de la matrice à deux calculs directs du résidu.
+
+```text
+delta = h / 4
+D = [r(u + delta v) - r(u - delta v)] / (2 delta)
+écart relatif = ||A v - D||₂ / max(||D||₂, 1e-150)
+```
+
+Cette mesure vérifie la cohérence locale de la jacobienne dans une direction.
+Le résidu du système adjoint et l'écart de gradient de forme par rapport à
+des écoulements recalculés sont deux contrôles distincts.
 Voir [SHAPE_OPTIMIZATION.md](SHAPE_OPTIMIZATION.md) pour le système transposé,
 la dérivée de forme et les limites en présence de changements de branche.
 
@@ -754,6 +769,38 @@ SSP-RK2 à cinq variables et la mécanique à trois déplacements. Une couche
 CFD utilise deux symétries en z. Une couche FEM par défaut impose les
 déformations planes. Les hypothèses, espaces, conditions au bord et pas
 de temps peuvent différer du chemin plan historique.
+
+### Optimisation sur une couche
+
+Avec `volume-cpu` ou `cuda`, le calcul direct part d'une extrusion unitaire
+et avance les cinq variables conservatives. Les faces de symétrie en z
+contribuent au pas CFL. La quantité de mouvement en z et son résidu doivent
+rester nuls. La section conserve donc quatre inconnues par cellule pour
+la linéarisation, avec les mêmes échelles de résidu et de force par unité
+d'envergure que le calcul plan.
+
+La reconstruction convective emploie les gradients de Green–Gauss des
+primitives. Pour favoriser un régime stationnaire, l'optimiseur fixe
+`stationary_length` à la longueur de référence `L` et utilise le limiteur
+de Venkatakrishnan. Pour chaque primitive, `d` est l'incrément linéaire
+vers la face et `b` l'écart à l'extremum voisin de même signe. On retient
+le minimum de 1 et des coefficients des faces où `d` est non nul.
+
+```text
+ell = sqrt(volume / profondeur)
+epsilon² = (3 ell / L)³ q_ref²
+phi = (b² + epsilon² + 2 b d) / (b² + epsilon² + b d + 2 d²)
+```
+
+Les échelles `q_ref` sont la densité amont, la vitesse du son amont pour
+les trois vitesses et la pression amont. Les gradients visqueux restent
+non limités. Avec `stationary_length = 0`, valeur par défaut de `pde_flow3d`,
+la reconstruction conserve le limiteur strict fondé sur le rapport `b/d`.
+
+L'adjoint différencie le résidu stationnaire et les efforts issus des mêmes
+flux. La pente dépend des voisines immédiates. Une face intérieure utilise
+deux pentes, ce qui étend le support du résidu à deux traversées de face.
+Une face de paroi utilise seulement la pente de sa cellule propriétaire.
 
 ## Calculs CPU et CUDA
 

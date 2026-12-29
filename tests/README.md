@@ -220,7 +220,27 @@ par évaluation sert à tester l'orchestration et ne qualifie pas les forces.
 
 ## Volumes
 
-Le groupe CTest `volume` contient la géométrie, la CFD et la mécanique 3D. Voir [le guide](../docs/VOLUME.md).
+Le groupe CTest `volume` contient la géométrie, la CFD, la mécanique 3D et
+les tests d'optimisation sur une couche. Voir [le guide](../docs/VOLUME.md).
+
+`volume_sampling_tests.cpp` compare l'état et le temps de chaque mesure à
+une marche sans observation sur le même matériel. Il vérifie l'arrêt
+anticipé, la mesure finale unique même hors période, le refus d'une période
+nulle et la propagation des erreurs de l'observateur. Il exerce aussi le GPU
+dans la compilation CUDA.
+
+`volume_section_tests.cpp` reconstruit un pas SSP-RK2 depuis les résidus de
+la section, puis compare le champ et les forces au calcul volumique. Sur
+sept rectangles, il vérifie les dépendances de la coloration, la sélection
+des parois et une dérivée directionnelle de force à état imposé.
+
+Avec Gmsh, `pde_volume_adjoint_integration` et `pde_cuda_adjoint_integration`
+utilisent un canal laminaire de 72 cellules. Le second demande la compilation
+CUDA. Chaque test compare les trois dérivées et une direction du gradient
+adjoint à des calculs stationnaires indépendants sur CPU, avec un écart relatif
+maximal admis de 0,5 %. Le test impose aussi une baisse de l'objectif après
+un pas d'Armijo en deux calculs directs, en réutilisant chaque état convergé
+pour son gradient. Cette vérification porte sur le canal.
 
 ## Contrôles sur GPU
 

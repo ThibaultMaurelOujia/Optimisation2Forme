@@ -27,6 +27,8 @@
 #include "pde/numerics/compressible_solver.hpp"
 #include "pde/numerics/stationary_convergence.hpp"
 #include "stationary_flow_adjoint.hpp"
+#include "volume_section.hpp"
+#include "volume_stationary.hpp"
 
 namespace pde::app {
 namespace {
@@ -337,6 +339,18 @@ std::vector<double> NacaFlowOptimizationOptions::initial_variables(
 }
 
 void NacaFlowOptimizationOptions::validate() const {
+    if (backend != NacaBackend::Cpu && backend != NacaBackend::VolumeCpu &&
+        backend != NacaBackend::Cuda)
+        throw std::invalid_argument("moteur CFD inconnu");
+#if !PDE_HAS_CUDA
+    if (backend == NacaBackend::Cuda)
+        throw std::invalid_argument(
+            "CUDA absent de cette compilation, utiliser le préréglage cuda");
+#endif
+    if (backend != NacaBackend::Cpu &&
+        (stationary.cfl > 1.0 || stationary.maximum_steps >= invalid_index ||
+         stationary.sampling_interval_steps >= invalid_index))
+        throw std::invalid_argument("profil volumique : CFL maximal de 1 et compteurs sur 32 bits");
     if (free_form) {
         free_form->validate();
         if (geometry_angle_degrees != 0.0) {
@@ -608,11 +622,7 @@ struct NacaFlowObjective::Implementation {
             const PrimitiveState reference_state = options.freestream();
             const AerodynamicReference aerodynamic_reference{reference_state,
                                                              options.reference_length};
-            CompressibleFiniteVolumeOperator spatial_operator(
-                mesh, options.gas, {options.dynamic_viscosity, options.prandtl_number},
-                std::move(boundaries.conditions), reference_state);
-            CompressibleSolver solver(mesh, std::move(spatial_operator), options.gas);
-            solver.initialize([reference_state](Vec2) { return reference_state; });
+            FlowField final_state;
             StationarySampleObserver observe;
             if (options.free_form) {
                 observe = [&](const StationaryHistorySample& sample) {
@@ -626,8 +636,23 @@ struct NacaFlowObjective::Implementation {
                     }
                 };
             }
-            const StationaryRunResult stationary_result = solver.run_until_stationary(
-                options.stationary, aerodynamic_reference, boundaries.airfoil_tags, {}, observe);
+            StationaryRunResult stationary_result;
+            if (options.backend == NacaBackend::Cpu) {
+                CompressibleFiniteVolumeOperator spatial_operator(
+                    mesh, options.gas, {options.dynamic_viscosity, options.prandtl_number},
+                    std::move(boundaries.conditions), reference_state);
+                CompressibleSolver solver(mesh, std::move(spatial_operator), options.gas);
+                solver.initialize([reference_state](Vec2) { return reference_state; });
+                stationary_result =
+                    solver.run_until_stationary(options.stationary, aerodynamic_reference,
+                                                boundaries.airfoil_tags, {}, observe);
+                if (options.retain_primal_for_adjoint || force_retain)
+                    final_state = solver.solution();
+            } else {
+                stationary_result =
+                    solve_volume_stationary(mesh, options, aerodynamic_reference,
+                                            boundaries.airfoil_tags, observe, final_state);
+            }
 
             record.step_count = stationary_result.statistics.step_count;
             record.time = stationary_result.statistics.final_time;
@@ -653,7 +678,7 @@ struct NacaFlowObjective::Implementation {
             record.status = "feasible";
             record.message = "convergence stationnaire obtenue";
             if (options.retain_primal_for_adjoint || force_retain) {
-                primal.emplace(PrimalState{record, std::move(mesh), solver.solution()});
+                primal.emplace(PrimalState{record, std::move(mesh), std::move(final_state)});
             }
         } catch (const GmshExecutionError& error) {
             record.status = "fatal_error";
@@ -712,13 +737,36 @@ struct NacaFlowObjective::Implementation {
         const Vec2 force_derivative = (1.0 / force_scale) * (drag_axis + lift_weight * lift_axis);
         const TransportProperties transport{options.dynamic_viscosity, options.prandtl_number};
         const auto boundary = make_boundary_setup(base.mesh);
-        CompressibleFiniteVolumeOperator spatial_operator(base.mesh, options.gas, transport,
-                                                          boundary.conditions, freestream);
+        // L'adjoint doit dériver les flux du solveur qui a convergé, y compris
+        // sur chaque maillage perturbé utilisé dans le lagrangien.
+        if (options.backend == NacaBackend::Cpu) {
+            return gradient_from_operator(
+                design, shape_options, base, reference, boundary.airfoil_tags, force_derivative,
+                [&](const Mesh2d& mesh) {
+                    return CompressibleFiniteVolumeOperator(mesh, options.gas, transport,
+                                                            boundary.conditions, freestream);
+                });
+        }
+        return gradient_from_operator(design, shape_options, base, reference, boundary.airfoil_tags,
+                                      force_derivative, [&](const Mesh2d& mesh) {
+                                          return VolumeSectionOperator(mesh, options.gas, transport,
+                                                                       freestream,
+                                                                       options.reference_length);
+                                      });
+    }
+
+    template <class Factory>
+    ObjectiveEvaluation gradient_from_operator(
+        std::span<const double> design, const FiniteDifferenceObjectiveOptions& shape_options,
+        const PrimalState& base, const AerodynamicReference& reference,
+        std::span<const std::int32_t> wall_tags, Vec2 force_derivative,
+        const Factory& make_operator) {
+        auto spatial_operator = make_operator(base.mesh);
         FlowField base_residual(base.state.size());
         spatial_operator.compute(base.state, base_residual);
         const auto adjoint =
             solve_stationary_flow_adjoint(base.mesh, spatial_operator, base.state, reference,
-                                          options.gas, boundary.airfoil_tags, force_derivative);
+                                          options.gas, wall_tags, force_derivative);
 
         const auto scales = stationary_residual_scales(reference, options.gas);
         FlowField residual(base.state.size());
@@ -743,11 +791,10 @@ struct NacaFlowObjective::Implementation {
             }
             // La topologie fixe garantit la correspondance des inconnues. On
             // réévalue le résidu sur le nouveau maillage à moyennes fixées.
-            CompressibleFiniteVolumeOperator perturbed(mesh, options.gas, transport,
-                                                       boundary.conditions, freestream);
+            auto perturbed = make_operator(mesh);
             perturbed.compute(base.state, residual);
             const auto loads =
-                perturbed.compute_aerodynamic_loads(base.state, reference, boundary.airfoil_tags);
+                perturbed.compute_aerodynamic_loads(base.state, reference, wall_tags);
             const double objective = naca_aerodynamic_objective(
                 loads.total.drag_coefficient, loads.total.lift_coefficient,
                 options.target_lift_coefficient, options.lift_penalty_weight);

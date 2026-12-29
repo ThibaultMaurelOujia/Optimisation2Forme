@@ -203,6 +203,16 @@ if(BUILD_TESTING)
             PDE_TEST_NACA_ADJOINT_GEO="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/naca_adjoint_channel.geo"
         )
         add_test(NAME pde_naca_adjoint_integration_tests COMMAND pde_naca_adjoint_integration_tests)
+        add_test(NAME pde_volume_adjoint_integration
+            COMMAND pde_naca_adjoint_integration_tests volume-cpu)
+        set_tests_properties(pde_volume_adjoint_integration PROPERTIES
+            LABELS "gmsh;integration;optimization;volume" TIMEOUT 180)
+        if(PDE_ENABLE_CUDA)
+            add_test(NAME pde_cuda_adjoint_integration
+                COMMAND pde_naca_adjoint_integration_tests cuda)
+            set_tests_properties(pde_cuda_adjoint_integration PROPERTIES
+                LABELS "gmsh;integration;optimization;volume;cuda" TIMEOUT 180 RUN_SERIAL TRUE)
+        endif()
         set_tests_properties(pde_naca_adjoint_integration_tests PROPERTIES
             LABELS "gmsh;integration;optimization"
             TIMEOUT 180
@@ -212,6 +222,10 @@ if(BUILD_TESTING)
             "Gmsh absent : le test d'intégration NACA multibloc reste désactivé")
     endif()
 
+    add_executable(pde_volume_section_tests tests/volume_section_tests.cpp)
+    target_link_libraries(pde_volume_section_tests PRIVATE pde::app_support)
+    add_test(NAME pde_volume_section_tests COMMAND pde_volume_section_tests)
+    set_tests_properties(pde_volume_section_tests PROPERTIES LABELS "optimization;volume")
     get_property(PDE_ALL_TESTS DIRECTORY PROPERTY TESTS)
     set_tests_properties(${PDE_ALL_TESTS} PROPERTIES
         ENVIRONMENT "OMP_NUM_THREADS=1;OMP_DYNAMIC=FALSE"

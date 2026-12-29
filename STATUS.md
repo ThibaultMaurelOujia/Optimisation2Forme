@@ -8,21 +8,22 @@ Le dépôt contient un socle exécutable, vérifié sur ses contrats locaux. Il 
 constitue pas encore un solveur généraliste qualifié ni un solveur
 Navier–Stokes/LES prêt pour des calculs d'ingénierie.
 
-## Extension volumique en cours de qualification
+## Calcul volumique et optimisation de forme
 
-Les exécutables [CFD et FEM 3D](docs/VOLUME.md) et leurs contrôles ont été
-compilés en Debug et Release sous MSVC. Les suites numériques en volume
-restent à lancer. Les mesures historiques ci-dessous portent sur les
-solveurs plans et sur le projet acoustique indépendant.
+Sous Windows x64, MSVC 2022 avec OpenMP et SFML passe les 34 tests en
+Debug et Release. Avec NVCC 11.7.64 et une GeForce RTX 2070, la suite CUDA
+passe ses 38 tests, dont les comparaisons CFD et FEM sur petits maillages.
+Le solide conserve un assemblage CPU.
 
-## CUDA volumique
-
-Sous Windows x64, MSVC 2022 et NVCC 11.7.64 compilent la version Release
-CUDA. Sur GeForce RTX 2070, le seul essai exécuté dans le nouveau chemin
-est `pde_cuda_smoke`, réussi avec quatre prismes, un pas CFD et un système
-CSR 2 × 2. Cela établit que les deux familles de noyaux s'exécutent.
-La cohérence CPU/GPU, la convergence, les cas NACA et les temps de calcul
-restent à mesurer. La mécanique conserve un assemblage CPU.
+L'[optimisation de forme](docs/SHAPE_OPTIMIZATION.md) peut intégrer la CFD
+sur une couche en CPU ou CUDA. L'adjoint CPU utilise le résidu du même
+opérateur. Sur le canal laminaire de 72 cellules, l'écart maximal des trois
+composantes du gradient est inférieur à 0,011 % par rapport aux différences
+finies de simulations indépendantes. Sur le NACA 0012 à 0°, Mach 0,3,
+2 544 cellules et 20 variables, le champ initial converge en 52 100 pas.
+Le contrôle directionnel de la jacobienne donne un écart de 0,00535 %.
+La convergence de la CFD après déformation demeure une limite. Cette mesure
+locale ne qualifie ni le gradient complet du NACA, ni les efforts physiques.
 
 ## Capacités vérifiées
 
