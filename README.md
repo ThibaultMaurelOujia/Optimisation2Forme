@@ -17,13 +17,15 @@ Les nouvelles applications [pde_flow3d et pde_elasticity3d](docs/VOLUME.md)
 emploient le même maillage extrudé. Le mode plan utilise une couche par défaut.
 [Conditions et options CFD](docs/VOLUME.md#options-de-pde_flow3d) ·
 [Conditions et options FEM](docs/ELASTICITY3D.md). Les solveurs 2D précédents
-restent disponibles. La validation numérique en volume reste à exécuter.
+restent disponibles. [L'état du projet](STATUS.md) précise les contrôles
+effectués et les limites de la validation numérique.
 
 ### Compilation CUDA optionnelle
 
 Avec le toolkit NVIDIA installé, `cmake --workflow --preset cuda` compile
-les deux applications et leurs tests sous `build/cuda`. Cette commande ne
-lance aucun calcul. Le mode `--backend cpu` reste la valeur par défaut.
+les applications et leurs tests sous `build/cuda`. Cette commande ne
+lance aucun calcul. Pour `pde_flow3d` et `pde_elasticity3d`,
+`--backend cpu` reste la valeur par défaut.
 `--backend cuda` active la marche CFD ou le solveur linéaire FEM sur GPU.
 Le mode `--backend compare` demande explicitement les deux exécutions.
 Pour la CFD, `--repeat` vaut 1 par défaut. Le [guide de mesure](docs/BENCHMARK_VOLUME.md)
@@ -34,7 +36,7 @@ La version de référence se construit avec le préréglage `release` sans CUDA.
 
 - [Compiler sur Windows, macOS ou Linux](#compiler-et-tester).
 - [Compiler et tester sous Windows avec Visual Studio 2022 ou WSL2](docs/WINDOWS.md).
-- [Lancer l'optimisation de forme](#forte-incidence-reprise-et-optimisation).
+- [Lancer l'optimisation de forme libre sur le NACA 0012 à 0°](#déformation-libre-du-profil).
 - [Simuler l'acoustique d'une pièce rectangulaire](acoustics3d/README.md).
 
 Les scripts, géométries Gmsh et petits maillages de test sont versionnés.
@@ -53,9 +55,23 @@ py tools/run_free_form.py
 
 Ce cas part du NACA 0012 à 0°, Mach 0,3, avec 8 threads et 10 contrôles sur
 chaque côté. Il fixe une amplitude de 0,02 corde et une limite de 20 itérations.
-`--controls`, `--threads` et `--iterations` modifient ces choix. `--dry-run`
-affiche les paramètres sans lancer de calcul. Fermer la fenêtre laisse le
-solveur tourner. Utiliser Ctrl+C dans le terminal pour arrêter le calcul.
+`--controls`, `--threads` et `--iterations` modifient ces choix. Le lanceur
+utilise `--resolution 0.5`, `--cfl 0.83` et `--max-steps 160000`. Cette limite
+s'applique à chaque forme essayée. Le calcul s'arrête plus tôt si les
+résidus et les forces satisfont les critères stationnaires.
+
+Par défaut, `--backend cpu` conserve le solveur 2D historique. Pour comparer
+la même CFD sur une couche, choisir `--backend volume-cpu` sur processeur
+ou `--backend cuda` sur carte NVIDIA. L'adjoint et L-BFGS restent sur CPU.
+Après compilation avec le préréglage `cuda`, le lancement sur GPU se fait avec
+
+```powershell
+py tools/run_free_form.py --backend cuda
+```
+
+`--dry-run` affiche les paramètres sans lancer de calcul. `--no-viewer`
+désactive la fenêtre. Fermer la fenêtre laisse le solveur tourner.
+Utiliser Ctrl+C dans le terminal pour arrêter le calcul.
 
 L'exécutable `pde_optimize_naca` accepte directement `--free-form N` de 3 à 24
 par côté, `--max-displacement r` dans ]0, 0.1] (0,03 par défaut) et
@@ -148,7 +164,7 @@ qualification 3D sont détaillées dans [docs/NUMERICS.md](docs/NUMERICS.md).
 
 ## Compiler et tester
 
-Une seule commande configure et compile les cinq exécutables sur Windows,
+Une seule commande configure et compile les exécutables sur Windows,
 macOS et Linux. À la racine du dépôt, choisir Release ou Debug.
 
 ```sh

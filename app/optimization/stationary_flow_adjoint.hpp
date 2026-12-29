@@ -31,4 +31,11 @@ struct StationaryFlowAdjoint {
     const AerodynamicReference& reference, const IdealGas& gas,
     std::span<const std::int32_t> wall_tags, Vec2 objective_force_derivative);
 
+class VolumeSectionOperator;
+
+[[nodiscard]] StationaryFlowAdjoint solve_stationary_flow_adjoint(
+    const Mesh2d& mesh, VolumeSectionOperator& spatial_operator, const FlowField& state,
+    const AerodynamicReference& reference, const IdealGas& gas,
+    std::span<const std::int32_t> wall_tags, Vec2 objective_force_derivative);
+
 }  // namespace pde::app

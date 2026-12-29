@@ -102,7 +102,8 @@ __global__ void update(Grid m, const Flux* flux, State* base, State* stage, Prog
 }
 }  // namespace
 
-DeviceResult march_cuda(Grid host, Parameters params, State* cells, Id steps, Id connections) {
+DeviceResult march_cuda(Grid host, Parameters params, State* cells, Id steps, Id connections,
+                        DeviceObserver observer) {
     Buffer<Id> offsets(static_cast<std::size_t>(host.nc) + 1, host.offsets),
         faces(connections, host.faces);
     Buffer<double> volume(host.nc, host.volume);
@@ -136,19 +137,29 @@ DeviceResult march_cuda(Grid host, Parameters params, State* cells, Id steps, Id
                                   k + 1, pass == 1);
             check(cudaGetLastError(), "SSP-RK2");
         }
-        // Un indicateur d'erreur persistant évite de rapatrier le champ à chaque étage.
-        if ((k + 1) % 256 == 0 || k + 1 == steps) {
+        // Détecter un éventuel échec avant de présenter un état à l'observateur.
+        const Id accepted = k + 1;
+        const bool sample =
+            observer.invoke && (accepted == steps || accepted % observer.every == 0);
+        if (sample || accepted % 256 == 0 || accepted == steps) {
             check(cudaMemcpy(&progress, cursor.get(), sizeof(progress), cudaMemcpyDeviceToHost),
                   "état du calcul");
             if (progress.failure)
                 throw std::runtime_error("CFL ou état CUDA invalide, pas " +
                                          std::to_string(progress.failure));
         }
+        if (sample) {
+            check(cudaMemcpy(cells, state.get(), m.nc * sizeof(State), cudaMemcpyDeviceToHost),
+                  "échantillonnage de la solution");
+            if (observer.invoke(observer.context, accepted, progress.time, cells, m.nc)) break;
+        }
     }
     const auto elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    check(cudaMemcpy(cells, state.get(), m.nc * sizeof(State), cudaMemcpyDeviceToHost),
-          "transfert sortant");
+    // Avec observateur, l'état terminal vient d'être copié, même en cas d'arrêt anticipé.
+    if (!observer.invoke)
+        check(cudaMemcpy(cells, state.get(), m.nc * sizeof(State), cudaMemcpyDeviceToHost),
+              "transfert sortant");
     return {progress.time, elapsed};
 }
 }  // namespace pde::volume::detail

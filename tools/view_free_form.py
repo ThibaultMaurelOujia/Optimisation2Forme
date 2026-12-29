@@ -10,6 +10,11 @@ import tkinter as tk
 
 INK, MUTED, GRID = "#102c40", "#496478", "#dce6ed"
 GREEN, ORANGE, GRAY = "#00796c", "#b65116", "#697d8b"
+BACKENDS = {
+    "cpu": "CFD 2D sur CPU",
+    "volume-cpu": "CFD monocouche sur CPU",
+    "cuda": "CFD monocouche sur GPU (CUDA)",
+}
 STATUS = {
     "converged": "CONVERGÉ",
     "converged_projected_gradient": "CONVERGÉ",
@@ -74,6 +79,7 @@ class Run:
         self.series = {}
         self.status = ""
         self.current = None
+        self.backend = ""
 
     def read(self, name, convert, *, final=False):
         path = self.directory / name
@@ -89,6 +95,12 @@ class Run:
         return rows
 
     def refresh(self):
+        if not self.backend:
+            try:
+                mode = (self.directory / "backend.txt").read_text(encoding="utf-8").strip()
+                self.backend = BACKENDS.get(mode, "")
+            except OSError:
+                pass  # Démarrage en cours ou calcul antérieur sans marqueur.
         result = self.read("result.csv", lambda r: r["status"].strip(), final=True)
         self.status = result[-1] if result else ""
         if not self.status and self.directory.name == "run":
@@ -258,8 +270,8 @@ class Viewer:
         label(28, 31, "Optimisation de forme libre", INK, 22, True)
         label(width - 28, 31, tag, GREEN if not status or status == "CONVERGÉ" else ORANGE,
               14, True, "e")
-        label(29, 61, "Historique" if self.index is not None else
-              ("Résultats" if run.status else "Suivi en direct"), MUTED)
+        mode = "Historique" if self.index is not None else ("Résultats" if run.status else "Suivi en direct")
+        label(29, 61, f"{mode}   ·   {run.backend}" if run.backend else mode, MUTED)
         total = sum(row[0] != 0 for row in shapes)
         label(width - 28, 61, f"Dernière évaluation   {run.current or '—'}", MUTED, anchor="e")
         c.create_line(28, 84, width - 28, 84, fill=GRID)

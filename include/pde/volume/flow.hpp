@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -20,6 +21,9 @@ struct Settings {
     Primitive reference{1.225, 100.0, 0.0, 0.0, 101325.0};
     double cfl{0.45};
     bool reconstruct{true};
+    // Zéro conserve le limiteur strict du solveur instationnaire. Une longueur
+    // de référence positive active la régularisation pour les sections planes.
+    double stationary_length{0.0};
 };
 
 struct Solution {
@@ -29,13 +33,21 @@ struct Solution {
     double total_seconds{};  // Préparation, transferts éventuels et récupération compris.
 };
 
+// Appel synchrone après chaque multiple de sample_every et au dernier pas,
+// après les deux étages SSP-RK2. La vue est valable le temps de l'appel.
+// Renvoyer true termine le calcul sur l'état observé. Aucune mesure au pas 0.
+using SampleObserver = std::function<bool(Index step, double time, std::span<const State> cells)>;
+
 // L'initialisation est entièrement explicite, y compris les variations en z.
+// Un observateur demande une période positive. Son coût entre dans seconds.
 [[nodiscard]] Solution solve_cpu(const Mesh3d&, const Boundaries&, const Settings&,
-                                 std::span<const State> initial, Index steps);
+                                 std::span<const State> initial, Index steps,
+                                 Index sample_every = 0, const SampleObserver& observe = {});
 
 #if PDE_HAS_CUDA
 [[nodiscard]] Solution solve_cuda(const Mesh3d&, const Boundaries&, const Settings&,
-                                  std::span<const State> initial, Index steps);
+                                  std::span<const State> initial, Index steps,
+                                  Index sample_every = 0, const SampleObserver& observe = {});
 #endif
 
 // Force du fluide sur les parois solides (hors plans de symétrie).

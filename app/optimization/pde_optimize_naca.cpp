@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "naca_optimization.hpp"
 #include "optimization_cli_status.hpp"
@@ -29,6 +30,28 @@
 namespace {
 
 enum class GradientMethod { FiniteDifference, Adjoint };
+
+using pde::app::NacaBackend;
+
+constexpr std::array<std::pair<std::string_view, NacaBackend>, 3> backends{{
+    {"cpu", NacaBackend::Cpu},
+    {"volume-cpu", NacaBackend::VolumeCpu},
+    {"cuda", NacaBackend::Cuda},
+}};
+
+NacaBackend parse_backend(std::string_view text) {
+    for (const auto& [name, backend] : backends) {
+        if (text == name) return backend;
+    }
+    throw std::invalid_argument("--backend attend cpu, volume-cpu ou cuda");
+}
+
+std::string_view backend_name(NacaBackend backend) {
+    for (const auto& [name, value] : backends) {
+        if (value == backend) return name;
+    }
+    throw std::invalid_argument("mode de calcul CFD inconnu");
+}
 
 struct CommandLine {
     pde::app::NacaFlowOptimizationOptions flow;
@@ -67,6 +90,8 @@ void print_help() {
         << "  --gmsh <exécutable>       Gmsh explicite ou trouvé dans PATH\n"
         << "  --geometry <fichier.geo>  famille NACA multibloc paramétrée\n"
         << "  --work-directory <dir>   dossier neuf sous le répertoire temporaire du système\n"
+        << "  --backend <mode>          CFD 2D cpu (défaut), monocouche volume-cpu ou cuda\n"
+        << "                            L-BFGS et adjoint sur CPU dans les trois modes\n"
         << "  --threads <n>             threads OpenMP (0 automatique)\n"
         << "  --free-form <n>           3 à 24 contrôles par côté sur le NACA initial, défaut NACA "
            "m/p/t\n"
@@ -160,6 +185,8 @@ CommandLine parse_command_line(int argc, char** argv) {
             if (command_line.flow.work_directory.empty()) {
                 throw std::invalid_argument("--work-directory ne peut pas être vide");
             }
+        } else if (option == "--backend") {
+            command_line.flow.backend = parse_backend(require_value(index, option));
         } else if (option == "--threads") {
             command_line.threads = parse_size(require_value(index, option), option);
         } else if (option == "--free-form") {
@@ -350,10 +377,16 @@ int main(int argc, char** argv) {
         const auto initial = command_line.flow.initial_variables(command_line.initial_design);
         pde::app::NacaFlowObjective flow_objective(command_line.flow);
         const auto objective = make_optimization_objective(flow_objective, bounds, command_line);
+        const auto backend = backend_name(command_line.flow.backend);
+        std::ofstream marker(flow_objective.work_directory() / "backend.txt");
+        marker << backend << '\n';
+        marker.close();
+        if (!marker) throw std::runtime_error("écriture de backend.txt impossible");
 
         std::cout << (command_line.flow.free_form ? "Forme libre" : "NACA") << " — "
                   << bounds.size() << " variables, " << pde::parallel_thread_count()
                   << " threads. Calcul à froid dans " << flow_objective.work_directory() << '\n'
+                  << "CFD " << backend << " · L-BFGS sur CPU\n"
                   << "Méthode de gradient : "
                   << (command_line.gradient_method == GradientMethod::Adjoint ? "adjoint"
                                                                               : "finite-difference")

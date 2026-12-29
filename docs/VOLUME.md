@@ -1,11 +1,10 @@
 # CFD et solide sur une section extrudée
 
-Le chemin volumique est dans `pde_flow3d` et `pde_elasticity3d`. Les deux
-utilisent la même numérotation et le même export VTK de prismes et d'hexaèdres.
-La version de référence reste accessible par `pde_solve`, `pde_fsi` et
-`pde_optimize_naca`. Les calculs de forme libre, l'adjoint, le couplage
-historique, le rendu SFML et les reprises 2D continuent d'utiliser le code plan.
-Aucun fichier de reprise n'est converti implicitement.
+`pde_flow3d` et `pde_elasticity3d` utilisent la même numérotation et le même
+export VTK de prismes et d'hexaèdres. `pde_optimize_naca` peut aussi calculer
+l'écoulement de chaque profil sur une couche. `pde_solve`, `pde_fsi`, le
+rendu SFML et les reprises 2D conservent le code plan. Aucun fichier de
+reprise n'est converti implicitement.
 
 ## Construire sans calculer
 
@@ -58,12 +57,29 @@ En mode `compare`, la sortie VTK de la CFD représente le dernier champ CUDA.
 Le [protocole de comparaison](BENCHMARK_VOLUME.md) décrit les mesures, le
 contrôle numérique et les limites.
 
+### Optimiser un profil sur une couche
+
+Dans `pde_optimize_naca`, `--backend cpu` désigne le solveur plan historique.
+Pour comparer CPU et GPU à schéma identique, choisir `volume-cpu` et `cuda`.
+Ces deux modes extrudent chaque maillage sur une couche de profondeur unité
+et activent le [limiteur stationnaire](NUMERICS.md#optimisation-sur-une-couche).
+Le solveur `pde_flow3d` à nombre de pas fixé conserve son limiteur strict.
+
+Chaque essai repart du champ amont uniforme. Le suivi vérifie le résidu et
+la stabilité des efforts à intervalles réguliers. Sur GPU, ces mesures
+entraînent une copie du champ vers le CPU. L'adjoint CPU réutilise le dernier
+état convergé et les flux de la couche. Les [commandes de lancement et
+les résultats](SHAPE_OPTIMIZATION.md#choisir-le-calcul-cfd-de-chaque-forme)
+concernent les profils NACA et les déformations libres.
+
 ### Portée des vérifications
 
 Les programmes de test du groupe `volume` contiennent les contrôles de
 géométrie, de flux, de conservation, de la composante z et du solide. Le
-lancement est manuel avec `ctest --preset release -L volume`.
-Le groupe n'a pas été exécuté lors de la mise en place. Ne pas conclure
-à l'équivalence avec le solveur historique à partir de la seule compilation.
+lancement est manuel avec `ctest --preset release -L volume` ou
+`ctest --preset cuda -L volume`. Avec Gmsh, ces commandes incluent aussi
+un contrôle du gradient sur un canal laminaire. La comparaison CPU/CUDA
+porte sur le même opérateur volumique. Le solveur historique utilise une
+reconstruction et un pas de temps différents.
 
 Voir [les flux 3D](VOLUME_FLUX.md) et [l'élasticité](ELASTICITY3D.md).

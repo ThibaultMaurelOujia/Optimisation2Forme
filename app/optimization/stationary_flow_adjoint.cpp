@@ -4,13 +4,16 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include <vector>
+
+#include "volume_section.hpp"
 
 namespace pde::app {
 namespace {
 
 constexpr std::size_t components = compressible_component_count;
-constexpr double state_step = 6.0e-6;
 
 FlowScales state_scales(const AerodynamicReference& reference, const IdealGas& gas) {
     reference.validate(gas);
@@ -20,6 +23,81 @@ FlowScales state_scales(const AerodynamicReference& reference, const IdealGas& g
 }
 
 std::size_t dof(std::size_t cell, std::size_t component) { return cell * components + component; }
+
+// Numérotation de Cuthill–McKee inversée par cellules. Chaque bloc
+// conserve l'ordre de ses quatre variables. On permute simultanément les
+// équations et les inconnues, puis on restitue λ dans l'ordre du maillage.
+AdjointLinearSolution solve_reordered(const std::vector<std::vector<Index>>& stencils,
+                                      const AdjointCsrMatrix& matrix, std::span<const double> rhs) {
+    const auto n = stencils.size();
+    std::vector<Index> order;
+    order.reserve(n);
+    std::vector<bool> visited(n);
+    const auto by_degree = [&](Index x, Index y) {
+        return stencils[x].size() == stencils[y].size() ? x < y
+                                                        : stencils[x].size() < stencils[y].size();
+    };
+    std::vector<Index> seeds(n);
+    for (Index cell = 0; cell < n; ++cell) {
+        seeds[cell] = cell;
+    }
+    std::sort(seeds.begin(), seeds.end(), by_degree);
+    for (const auto seed : seeds) {
+        if (visited[seed]) {
+            continue;
+        }
+        auto first = order.size();
+        visited[seed] = true;
+        order.push_back(seed);
+        for (; first < order.size(); ++first) {
+            const auto begin = order.size();
+            for (const Index other : stencils[order[first]]) {
+                if (!visited[other]) {
+                    visited[other] = true;
+                    order.push_back(other);
+                }
+            }
+            std::sort(order.begin() + static_cast<std::ptrdiff_t>(begin), order.end(), by_degree);
+        }
+    }
+    std::reverse(order.begin(), order.end());
+    std::vector<Index> pos(n);
+    for (Index cell = 0; cell < n; ++cell) {
+        pos[order[cell]] = cell;
+    }
+    AdjointCsrMatrix reordered;
+    reordered.row_offsets.push_back(0);
+    reordered.columns.reserve(matrix.columns.size());
+    reordered.values.reserve(matrix.values.size());
+    std::vector<double> b(rhs.size());
+    std::vector<std::pair<Index, double>> entries;
+    for (Index cell = 0; cell < n; ++cell) {
+        for (std::size_t k = 0; k < components; ++k) {
+            const auto row = dof(order[cell], k);
+            b[dof(cell, k)] = rhs[row];
+            entries.clear();
+            for (auto e = matrix.row_offsets[row]; e < matrix.row_offsets[row + 1U]; ++e) {
+                const auto c = matrix.columns[e];
+                entries.emplace_back(static_cast<Index>(dof(pos[c / components], c % components)),
+                                     matrix.values[e]);
+            }
+            std::sort(entries.begin(), entries.end());
+            for (const auto& [column, value] : entries) {
+                reordered.columns.push_back(column);
+                reordered.values.push_back(value);
+            }
+            reordered.row_offsets.push_back(reordered.columns.size());
+        }
+    }
+    auto result = solve_discrete_adjoint(reordered, b);
+    for (Index cell = 0; cell < n; ++cell) {
+        for (std::size_t k = 0; k < components; ++k) {
+            b[dof(order[cell], k)] = result.lambda[dof(cell, k)];
+        }
+    }
+    result.lambda.swap(b);
+    return result;
+}
 
 // Deux cellules d'une couleur ne peuvent affecter la même ligne de
 // résidu. La liste transposée évite de matérialiser le graphe des conflits.
@@ -75,7 +153,8 @@ AdjointCsrMatrix make_matrix(const std::vector<std::vector<Index>>& stencils) {
 }
 
 double set_state_pair(FlowField& plus, FlowField& minus, const FlowField& base,
-                      std::size_t component, Index cell, double scale, const IdealGas& gas) {
+                      std::size_t component, Index cell, double scale, const IdealGas& gas,
+                      double state_step) {
     const double original = base(component, cell);
     double h = state_step * std::max(scale, std::abs(original));
     for (int attempt = 0; attempt < 12; ++attempt, h *= 0.5) {
@@ -97,9 +176,10 @@ double set_state_pair(FlowField& plus, FlowField& minus, const FlowField& base,
     throw std::runtime_error("impossible de perturber un état conservatif pour l'adjoint");
 }
 
-double direction_error(CompressibleFiniteVolumeOperator& spatial_operator,
-                       const AdjointCsrMatrix& matrix, const FlowField& base,
-                       const FlowScales& conservative_scales, const FlowScales& residual_scales) {
+template <class Operator>
+double direction_error(Operator& spatial_operator, const AdjointCsrMatrix& matrix,
+                       const FlowField& base, const FlowScales& conservative_scales,
+                       const FlowScales& residual_scales, double state_step) {
     const std::size_t cells = base.size();
     std::vector<double> direction(cells * components);
     FlowField plus(base);
@@ -152,10 +232,17 @@ FlowScales stationary_residual_scales(const AerodynamicReference& reference, con
     return scales;
 }
 
-StationaryFlowAdjoint solve_stationary_flow_adjoint(
-    const Mesh2d& mesh, CompressibleFiniteVolumeOperator& spatial_operator, const FlowField& state,
-    const AerodynamicReference& reference, const IdealGas& gas,
-    std::span<const std::int32_t> wall_tags, Vec2 objective_force_derivative) {
+namespace {
+template <class Operator>
+StationaryFlowAdjoint solve_adjoint_impl(const Mesh2d& mesh, Operator& spatial_operator,
+                                         const FlowField& state,
+                                         const AerodynamicReference& reference, const IdealGas& gas,
+                                         std::span<const std::int32_t> wall_tags,
+                                         Vec2 objective_force_derivative) {
+    // Sur la section monocouche, une perturbation plus grande peut changer
+    // de branche dans le limiteur au voisinage d'un état stationnaire.
+    constexpr bool volume = std::is_same_v<Operator, VolumeSectionOperator>;
+    constexpr double state_step = volume ? 1.0e-7 : 6.0e-6;
     const std::size_t cells = mesh.cell_count();
     if (state.size() != cells || cells > invalid_index / components) {
         throw std::invalid_argument("dimension invalide pour l'adjoint CFD");
@@ -175,8 +262,8 @@ StationaryFlowAdjoint solve_stationary_flow_adjoint(
     for (const auto& color : colors) {
         for (std::size_t j = 0; j < components; ++j) {
             for (const Index cell : color) {
-                denominators[cell] =
-                    set_state_pair(plus, minus, state, j, cell, conservative_scales[j], gas);
+                denominators[cell] = set_state_pair(plus, minus, state, j, cell,
+                                                    conservative_scales[j], gas, state_step);
             }
             spatial_operator.compute(plus, rp);
             spatial_operator.compute(minus, rm);
@@ -220,13 +307,32 @@ StationaryFlowAdjoint solve_stationary_flow_adjoint(
         }
     }
 
-    const double state_error =
-        direction_error(spatial_operator, matrix, state, conservative_scales, residual_scales);
+    const double state_error = direction_error(spatial_operator, matrix, state, conservative_scales,
+                                               residual_scales, state_step);
     if (!std::isfinite(state_error)) {
         throw std::runtime_error("contrôle directionnel non fini de la jacobienne CFD");
     }
-    return {solve_discrete_adjoint(matrix, objective_derivative), colors.size(),
-            2U * components * colors.size() + 2U, state_error};
+    auto solution = volume ? solve_reordered(stencils, matrix, objective_derivative)
+                           : solve_discrete_adjoint(matrix, objective_derivative);
+    return {std::move(solution), colors.size(), 2U * components * colors.size() + 2U, state_error};
+}
+
+}  // namespace
+
+StationaryFlowAdjoint solve_stationary_flow_adjoint(
+    const Mesh2d& mesh, CompressibleFiniteVolumeOperator& spatial_operator, const FlowField& state,
+    const AerodynamicReference& reference, const IdealGas& gas,
+    std::span<const std::int32_t> wall_tags, Vec2 objective_force_derivative) {
+    return solve_adjoint_impl(mesh, spatial_operator, state, reference, gas, wall_tags,
+                              objective_force_derivative);
+}
+
+StationaryFlowAdjoint solve_stationary_flow_adjoint(
+    const Mesh2d& mesh, VolumeSectionOperator& spatial_operator, const FlowField& state,
+    const AerodynamicReference& reference, const IdealGas& gas,
+    std::span<const std::int32_t> wall_tags, Vec2 objective_force_derivative) {
+    return solve_adjoint_impl(mesh, spatial_operator, state, reference, gas, wall_tags,
+                              objective_force_derivative);
 }
 
 }  // namespace pde::app

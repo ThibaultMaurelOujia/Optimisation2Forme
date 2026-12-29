@@ -15,7 +15,7 @@ void close(double a, double b) {
     if (!(std::abs(a - b) <= 1.e-9 * std::max({1.0, std::abs(a), std::abs(b)})))
         throw std::runtime_error("désaccord entre CPU et CUDA");
 }
-void compare(Index layers, bool reconstructed) {
+void compare(Index layers, bool reconstructed, double stationary_length = 0.0) {
     // Nombre de cellules non multiple de la taille du bloc CUDA.
     const auto mesh = extrude_mesh(make_unit_square_triangular_mesh(13, 9), layers, 0.4);
     const Boundaries bc{{1, Boundary::Farfield},         {2, Boundary::Extrapolation},
@@ -23,6 +23,7 @@ void compare(Index layers, bool reconstructed) {
                         {z_min_tag, Boundary::Symmetry}, {z_max_tag, Boundary::Symmetry}};
     Settings params;
     params.reconstruct = reconstructed;
+    params.stationary_length = stationary_length;
     params.gas.mu = 1.8e-5;
     std::vector<State> initial;
     for (Index i = 0; i < mesh.cell_count(); ++i) {
@@ -54,6 +55,7 @@ int main() {
     try {
         pde::configure_parallel_execution(1);
         compare(1, true);
+        compare(1, true, 1.0);
         compare(3, true);
         compare(2, false);
         return 0;

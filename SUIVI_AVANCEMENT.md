@@ -71,3 +71,22 @@ Release, puis reconstruction CPU Release et Debug avec OpenMP et SFML.
 Le contrôle minimal `pde_cuda_smoke` passe sur RTX 2070. Les contrôles
 d'équivalence, les suites de calcul, les campagnes NACA et les mesures de
 performances restent en attente. Aucun gain de vitesse n'est revendiqué.
+
+## Optimisation monocouche et adjoint CPU
+
+Le lanceur commun accepte les moteurs `cpu`, `volume-cpu` et `cuda`.
+Les deux derniers partagent la reconstruction avec limiteur régularisé,
+la marche SSP-RK2, les mesures stationnaires et le résidu différencié.
+Le solveur historique reste sélectionné par défaut. Les essais Windows
+passent en Debug et Release CPU (34/34) et en Release CUDA (38/38).
+
+Sur le NACA 0012 à Mach 0,3 et 0°, la renumérotation des cellules par
+Cuthill–McKee inversé permet à GMRES avec ILU(0) de résoudre l'adjoint
+initial en 116 itérations, pour un résidu relatif de `8,02e-10`. Le pas de
+différentiation de l'état est réduit à `1e-7` en monocouche. Deux déformations
+atteignaient 160 000 pas avec la régularisation initiale du limiteur (0,3).
+Avec le coefficient 3 pour toutes les formes, le champ initial converge
+en 52 100 pas et le premier essai en 57 500. Un pas accepté fait passer
+`J` de 0,417581 à 0,101727. La portance atteint 0,286742 pour une cible de
+0,2 et la traînée augmente de 0,017581 à 0,026486. Ce test s'arrête après
+une itération. Il ne démontre ni l'optimalité ni l'indépendance en maillage.

@@ -54,7 +54,12 @@ struct FreeFormOptions {
     void validate() const;
 };
 
+// Cpu conserve le schéma historique. Les deux autres chemins utilisent
+// le même opérateur volumique sur une couche de profondeur unité.
+enum class NacaBackend { Cpu, VolumeCpu, Cuda };
+
 struct NacaFlowOptimizationOptions {
+    NacaBackend backend{NacaBackend::Cpu};
     std::filesystem::path gmsh_executable{"gmsh"};
     std::filesystem::path geometry_path;
     // Un dossier neuf sous le répertoire temporaire du système est obligatoire.

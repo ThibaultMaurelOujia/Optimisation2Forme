@@ -43,6 +43,23 @@ detail::Prepared::Prepared(const Mesh3d& m, const Boundaries& bc, const Settings
     if (initial.size() != m.cell_count() || steps == 0 || !valid(cfg.gas) ||
         !valid(cfg.reference) || !(cfg.cfl > 0 && cfg.cfl <= 1))
         throw std::invalid_argument("configuration de la marche 3D invalide");
+    if (!std::isfinite(cfg.stationary_length) || cfg.stationary_length < 0.)
+        throw std::invalid_argument("longueur de régularisation invalide");
+    if (cfg.stationary_length > 0.) {
+        if (m.layers != 1 || !cfg.reconstruct)
+            throw std::invalid_argument("régularisation réservée à la reconstruction monocouche");
+        // h = sqrt(V/profondeur), epsilon² = (3 h/L)^3 échelle².
+        const double factor = 3.0 / (cfg.stationary_length * std::sqrt(m.depth));
+        const double k = factor * factor * factor;
+        const double a = sound_speed(cfg.reference, cfg.gas);
+        params.density_weight = k * cfg.reference.rho * cfg.reference.rho;
+        params.speed_weight = k * a * a;
+        params.pressure_weight = k * cfg.reference.p * cfg.reference.p;
+        if (!(params.density_weight > 0 && params.speed_weight > 0 && params.pressure_weight > 0 &&
+              std::isfinite(params.density_weight) && std::isfinite(params.speed_weight) &&
+              std::isfinite(params.pressure_weight)))
+            throw std::invalid_argument("échelle du limiteur stationnaire non représentable");
+    }
     for (const State s : initial) {
         if (!valid(primitive(s, cfg.gas))) throw std::invalid_argument("état initial 3D invalide");
     }
@@ -81,7 +98,9 @@ detail::Grid detail::Prepared::grid(const Mesh3d& m) const {
 }
 
 Solution solve_cpu(const Mesh3d& mesh, const Boundaries& bc, const Settings& settings,
-                   std::span<const State> initial, Index steps) {
+                   std::span<const State> initial, Index steps, Index sample_every,
+                   const SampleObserver& observe) {
+    if (observe && !sample_every) throw std::invalid_argument("période d'échantillonnage 3D nulle");
     const auto start = Clock::now();
     const detail::Prepared prep(mesh, bc, settings, initial, steps);
     const auto g = prep.grid(mesh);
@@ -142,6 +161,10 @@ Solution solve_cpu(const Mesh3d& mesh, const Boundaries& bc, const Settings& set
                                          std::to_string(step + 1));
         }
         out.time += dt;
+        const Index accepted = step + 1;
+        if (observe && (accepted == steps || accepted % sample_every == 0) &&
+            observe(accepted, out.time, out.cells))
+            break;
     }
     const auto end = Clock::now();
     out.seconds = std::chrono::duration<double>(end - loop_start).count();
