@@ -23,7 +23,9 @@ Sur le canal laminaire de 72 cellules, l'écart maximal des trois
 composantes du gradient est inférieur à 0,011 % par rapport aux différences
 finies de simulations indépendantes. Sur le NACA 0012 à 0°, Mach 0,3,
 2 544 cellules et 20 variables, le champ initial converge en 52 100 pas.
-Le contrôle directionnel de la jacobienne donne un écart de 0,00535 %.
+Le contrôle directionnel de la jacobienne donne un écart de 0,00535 %
+sur le profil initial. En monocouche, la dérivée est recalculée si l'écart
+dépasse 0,1 %. Un échec persistant interrompt l'optimisation.
 La convergence de la CFD après déformation demeure une limite. Cette mesure
 locale ne qualifie ni le gradient complet du NACA, ni les efforts physiques.
 

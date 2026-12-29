@@ -23,6 +23,7 @@ struct StationaryFlowAdjoint {
     std::size_t state_residual_calls{0U};
     double state_direction_error{0.0};
     double linear_seconds{0.0};
+    double state_step{0.0};
 };
 
 [[nodiscard]] FlowScales stationary_residual_scales(const AerodynamicReference& reference,

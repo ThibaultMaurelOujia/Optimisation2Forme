@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "adjoint_linearization.hpp"
 #include "volume_section.hpp"
 #if PDE_HAS_CUDA
 #include "cuda_adjoint.hpp"
@@ -243,10 +244,7 @@ StationaryFlowAdjoint solve_adjoint_impl(const Mesh2d& mesh, Operator& spatial_o
                                          const AerodynamicReference& reference, const IdealGas& gas,
                                          std::span<const std::int32_t> wall_tags,
                                          Vec2 objective_force_derivative, AdjointBackend backend) {
-    // Sur la section monocouche, une perturbation plus grande peut changer
-    // de branche dans le limiteur au voisinage d'un état stationnaire.
     constexpr bool volume = std::is_same_v<Operator, VolumeSectionOperator>;
-    constexpr double state_step = volume ? 1.0e-7 : 6.0e-6;
     const std::size_t cells = mesh.cell_count();
     if (state.size() != cells || cells > invalid_index / components) {
         throw std::invalid_argument("dimension invalide pour l'adjoint CFD");
@@ -263,57 +261,64 @@ StationaryFlowAdjoint solve_adjoint_impl(const Mesh2d& mesh, Operator& spatial_o
     FlowField rp(cells);
     FlowField rm(cells);
     std::vector<double> denominators(cells, 0.0);
-    for (const auto& color : colors) {
-        for (std::size_t j = 0; j < components; ++j) {
-            for (const Index cell : color) {
-                denominators[cell] = set_state_pair(plus, minus, state, j, cell,
-                                                    conservative_scales[j], gas, state_step);
-            }
-            spatial_operator.compute(plus, rp);
-            spatial_operator.compute(minus, rm);
-            const auto fp = spatial_operator.compute_wall_face_loads(plus, wall_tags);
-            const auto fm = spatial_operator.compute_wall_face_loads(minus, wall_tags);
-            if (fp.size() != wall_stencils.size() || fm.size() != wall_stencils.size()) {
-                throw std::logic_error("charges et stencils de paroi incompatibles pour l'adjoint");
-            }
-
-            for (std::size_t row_cell = 0; row_cell < cells; ++row_cell) {
-                const auto& columns = stencils[row_cell];
-                for (std::size_t c = 0; c < columns.size(); ++c) {
-                    const double denominator = denominators[columns[c]];
-                    if (denominator == 0.0) {
-                        continue;
-                    }
-                    for (std::size_t k = 0; k < components; ++k) {
-                        const std::size_t slot =
-                            matrix.row_offsets[dof(row_cell, k)] + c * components + j;
-                        matrix.values[slot] = (rp(k, row_cell) - rm(k, row_cell)) /
-                                              (denominator * residual_scales[k]);
-                    }
-                    break;
+    const auto assemble = [&](double state_step) {
+        std::fill(objective_derivative.begin(), objective_derivative.end(), 0.);
+        for (const auto& color : colors) {
+            for (std::size_t j = 0; j < components; ++j) {
+                for (const Index cell : color) {
+                    denominators[cell] = set_state_pair(plus, minus, state, j, cell,
+                                                        conservative_scales[j], gas, state_step);
                 }
-            }
-            for (std::size_t face = 0; face < wall_stencils.size(); ++face) {
-                for (const Index column : wall_stencils[face]) {
-                    if (denominators[column] != 0.0) {
-                        const Vec2 delta = fp[face].total_force() - fm[face].total_force();
-                        objective_derivative[dof(column, j)] +=
-                            dot(objective_force_derivative, delta) / denominators[column];
+                spatial_operator.compute(plus, rp);
+                spatial_operator.compute(minus, rm);
+                const auto fp = spatial_operator.compute_wall_face_loads(plus, wall_tags);
+                const auto fm = spatial_operator.compute_wall_face_loads(minus, wall_tags);
+                if (fp.size() != wall_stencils.size() || fm.size() != wall_stencils.size()) {
+                    throw std::logic_error(
+                        "charges et stencils de paroi incompatibles pour l'adjoint");
+                }
+
+                for (std::size_t row_cell = 0; row_cell < cells; ++row_cell) {
+                    const auto& columns = stencils[row_cell];
+                    for (std::size_t c = 0; c < columns.size(); ++c) {
+                        const double denominator = denominators[columns[c]];
+                        if (denominator == 0.0) {
+                            continue;
+                        }
+                        for (std::size_t k = 0; k < components; ++k) {
+                            const std::size_t slot =
+                                matrix.row_offsets[dof(row_cell, k)] + c * components + j;
+                            matrix.values[slot] = (rp(k, row_cell) - rm(k, row_cell)) /
+                                                  (denominator * residual_scales[k]);
+                        }
                         break;
                     }
                 }
-            }
-            for (const Index cell : color) {
-                plus(j, cell) = state(j, cell);
-                minus(j, cell) = state(j, cell);
-                denominators[cell] = 0.0;
+                for (std::size_t face = 0; face < wall_stencils.size(); ++face) {
+                    for (const Index column : wall_stencils[face]) {
+                        if (denominators[column] != 0.0) {
+                            const Vec2 delta = fp[face].total_force() - fm[face].total_force();
+                            objective_derivative[dof(column, j)] +=
+                                dot(objective_force_derivative, delta) / denominators[column];
+                            break;
+                        }
+                    }
+                }
+                for (const Index cell : color) {
+                    plus(j, cell) = state(j, cell);
+                    minus(j, cell) = state(j, cell);
+                    denominators[cell] = 0.0;
+                }
             }
         }
-    }
 
-    const double state_error = direction_error(spatial_operator, matrix, state, conservative_scales,
-                                               residual_scales, state_step);
-    if (!std::isfinite(state_error)) {
+        return direction_error(spatial_operator, matrix, state, conservative_scales,
+                               residual_scales, state_step);
+    };
+    constexpr double planar_step = 6.e-6;
+    const auto check = volume ? check_volume_linearization(assemble)
+                              : LinearizationCheck{planar_step, assemble(planar_step), 1U};
+    if (!std::isfinite(check.error)) {
         throw std::runtime_error("contrôle directionnel non fini de la jacobienne CFD");
     }
     // Mesurer le système linéaire seul, transferts éventuels compris.
@@ -331,8 +336,8 @@ StationaryFlowAdjoint solve_adjoint_impl(const Mesh2d& mesh, Operator& spatial_o
     }
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    return {std::move(solution), colors.size(), 2U * components * colors.size() + 2U, state_error,
-            seconds};
+    const auto calls = check.trials * (2U * components * colors.size() + 2U);
+    return {std::move(solution), colors.size(), calls, check.error, seconds, check.step};
 }
 
 }  // namespace

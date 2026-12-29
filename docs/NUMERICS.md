@@ -714,7 +714,7 @@ fixées. Elle s'applique aussi aux résidus sur les maillages perturbés.
 Les colonnes de la jacobienne `A = ∂r/∂u` sont approchées par différences
 finies centrées de l'opérateur complet sur le maillage de référence. Le pas
 physique nominal vaut `h max(U_ref_k, |U_ik|)`, avec `h = 6e-6` pour le
-solveur plan historique et `h = 1e-7` pour la section volumique. Le calcul
+solveur plan historique et `h = 1e-7` au premier essai en monocouche. Le calcul
 réduit le pas si nécessaire pour conserver densité et pression positives
 des deux côtés. L'option `--fd-step` règle séparément la perturbation de forme.
 
@@ -729,6 +729,12 @@ D = [r(u + delta v) - r(u - delta v)] / (2 delta)
 ```
 
 Cette mesure vérifie la cohérence locale de la jacobienne dans une direction.
+En monocouche, si l'écart dépasse `1e-3` (0,1 %), le solveur reconstruit la
+jacobienne et la dérivée de l'objectif avec un pas dix fois plus petit.
+Il teste au besoin `1e-8`, `1e-9` et `1e-10`, puis échoue si le contrôle
+reste insuffisant. Il s'arrête dès le premier pas acceptable pour limiter
+l'effet des arrondis. Ce seuil est une protection numérique empirique.
+La vérification ne garantit pas la différentiabilité dans chaque direction.
 Le résidu du système adjoint et l'écart de gradient de forme par rapport à
 des écoulements recalculés sont deux contrôles distincts.
 Voir [SHAPE_OPTIMIZATION.md](SHAPE_OPTIMIZATION.md) pour le système transposé,

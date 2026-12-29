@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "adjoint_linearization.hpp"
 #include "pde/core/parallel.hpp"
 #include "stationary_flow_adjoint.hpp"
 #include "volume_section.hpp"
@@ -154,11 +155,28 @@ void check_force_derivative(const Mesh2d& section, VolumeSectionOperator& op,
     check(std::abs(measured) > 1.e-8 && std::abs(product - measured) < 1.e-5 * std::abs(measured),
           "la direction de force mesurée diffère du produit adjoint");
 }
+void check_linearization_steps() {
+    // Une discontinuité proche du point de calcul perturbe les grandes
+    // différences centrées, sans affecter la dérivée au point lui-même.
+    const auto branch = [](double x) { return x + (x > 5.e-8 ? 1. : 0.); };
+    const auto result = check_volume_linearization(
+        [&](double h) { return std::abs((branch(h) - branch(-h)) / (2 * h) - 1.); });
+    check(result.trials == 2 && result.step == 1.e-8 && result.error < 1.e-12,
+          "pas initial incohérent retenu");
+    bool failed = false;
+    try {
+        (void)check_volume_linearization([](double) { return 1.; });
+    } catch (const std::runtime_error&) {
+        failed = true;
+    }
+    check(failed, "gradient accepté malgré une jacobienne incohérente");
+}
 }  // namespace
 
 int main() {
     try {
         pde::configure_parallel_execution(1);
+        check_linearization_steps();
         const auto section = strip();
         pde::app::VolumeSectionOperator op(section, {}, {0.01, 0.72}, inlet);
         const auto state = initial();

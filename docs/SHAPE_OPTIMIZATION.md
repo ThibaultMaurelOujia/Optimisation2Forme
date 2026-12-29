@@ -261,6 +261,14 @@ réduire le pas de différentiation de l'état
 de `6e-6` à `1e-7` abaisse l'écart de `A v` de 26,5 % à 0,019 %.
 Cette vérification ne porte que sur une direction à forme fixe.
 
+Le pas adapté est indiqué dans la colonne `state_step` de `adjoint.csv`.
+Si l'écart dépasse 0,1 % en monocouche, le programme reconstruit la
+jacobienne à état et maillage constants avec un pas réduit. Le compteur
+`state_residual_calls` inclut les essais supplémentaires. Aucun nouveau
+calcul stationnaire n'est nécessaire. L'échec persistant du contrôle à
+`1e-10` interrompt l'optimisation avant la résolution du système linéaire.
+Ce choix est indépendant du pas des perturbations de forme `--fd-step`.
+
 Les dérivées partielles de forme réemploient le stencil d'ordre deux de
 `FiniteDifferenceObjective` sur `J−λᵀr` à état figé. Chaque perturbation
 requiert un maillage conforme à la topologie de référence, un résidu et des

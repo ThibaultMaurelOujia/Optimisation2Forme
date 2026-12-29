@@ -102,3 +102,15 @@ initial, le QR donne un résidu de `3,94e-14` et un écart relatif de `6,36e-10`
 avec l'adjoint CPU. Sur cette taille, GMRES sur CPU est plus rapide pour
 l'étape linéaire. Les [temps détaillés](docs/SHAPE_OPTIMIZATION.md) excluent
 la marche en temps. Le calcul de forme et L-BFGS restent sur CPU.
+
+## Contrôle de la linéarisation sur les formes déformées
+
+À la troisième évaluation du NACA libre, le résidu du système linéaire
+était inférieur à `1e-12` malgré un écart directionnel de `8,375`.
+En réutilisant le même état convergé à 54 000 pas, le pas de perturbation
+réduit de `1e-7` à `1e-8` ramène cet écart à `1,49e-7`. Les deux chemins
+effectuent 356 évaluations du résidu pour la linéarisation, puis atteignent
+un résidu relatif de `9,59e-10` sur CPU et `5,50e-14` sur GPU.
+Le contrôle automatique vérifie les nouvelles matrices avant résolution.
+Une fonction avec discontinuité proche et un échec persistant exercent
+respectivement la réduction du pas et le refus d'une dérivée incohérente.

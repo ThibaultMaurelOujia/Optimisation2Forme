@@ -828,7 +828,7 @@ struct NacaFlowObjective::Implementation {
             adjoint_csv.open(options.work_directory / "adjoint.csv");
             adjoint_csv << "evaluation,gradient,status,colors,state_residual_calls,shape_meshes,"
                            "linear_iterations,linear_relative_residual,state_direction_error,"
-                           "linear_backend,linear_seconds\n";
+                           "linear_backend,linear_seconds,state_step\n";
         }
         adjoint_csv << evaluation_id << ',' << gradient_id << ','
                     << (feasible ? "feasible" : "infeasible_shape_stencil") << ','
@@ -837,7 +837,7 @@ struct NacaFlowObjective::Implementation {
                     << std::setprecision(17) << adjoint.linear.relative_residual << ','
                     << adjoint.state_direction_error << ','
                     << (options.adjoint_backend == AdjointBackend::Cuda ? "cuda" : "cpu") << ','
-                    << adjoint.linear_seconds << '\n';
+                    << adjoint.linear_seconds << ',' << adjoint.state_step << '\n';
         adjoint_csv.flush();
         if (!adjoint_csv) {
             throw std::runtime_error("écriture du journal adjoint.csv impossible");
