@@ -148,7 +148,7 @@ de l'enveloppe binaire.
 
 Le composant cœur d'optimisation ne dépend pas du solveur compressible. Il
 contient l'objectif moderne, les différences finies totales, l'optimiseur borné,
-ses outils de contrôle de gradient, le solveur transposé CSR par GMRES/ILU(0)
+ses outils de contrôle de gradient, le solveur transposé CSR par GMRES/ILU(0) ou ILU(1)
 et une paramétrisation NACA déterministe.
 La couche `app` réalise le raccord : Gmsh, audit de qualité, solveur direct
 stationnaire et forces deviennent un objectif scalaire. Le mode adjoint
@@ -317,3 +317,13 @@ Le solveur de [mécanique](ELASTICITY3D.md) accélère le gradient conjugué
 préconditionné. La préparation de la matrice, les conditions de Dirichlet,
 le contrôle du résidu vrai et le calcul des contraintes restent sur CPU.
 Le mode GPU ne bascule pas silencieusement sur le solveur CPU.
+
+## Chemin CUDA résident
+
+`app/optimization/pde_resident.cpp` prépare la section et les sorties
+du cas NACA 0012. `src/volume/resident.cu` orchestre la boucle en mémoire
+GPU avec les noyaux de `cuda_step.cuh` communs à la CFD seule. Les fichiers
+`resident_geometry.cuh`, `resident_adjoint.cuh` et `resident_lbfgs.cuh`
+gèrent respectivement la déformation et les barrières, la transposée
+creuse et son contrôle, puis les candidats et l'historique de l'optimiseur.
+Seul le préréglage CUDA ajoute ces unités à la compilation.

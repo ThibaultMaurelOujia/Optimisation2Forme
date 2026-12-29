@@ -312,10 +312,10 @@ std::filesystem::path naca_optimization_temporary_root() {
 
 void FreeFormOptions::validate() const {
     reference.validate();
-    if (controls_per_side < 3U || controls_per_side > 24U ||
+    if (controls_per_side < 3U || controls_per_side > 100U ||
         !(max_displacement > 0.0 && max_displacement <= 0.1)) {
         throw std::invalid_argument(
-            "forme libre : 3 à 24 contrôles par côté et amplitude dans ]0, 0.1]");
+            "forme libre : 3 à 100 contrôles par côté et amplitude dans ]0, 0.1]");
     }
 }
 
@@ -355,6 +355,8 @@ void NacaFlowOptimizationOptions::validate() const {
         (stationary.cfl > 1.0 || stationary.maximum_steps >= invalid_index ||
          stationary.sampling_interval_steps >= invalid_index))
         throw std::invalid_argument("profil volumique : CFL maximal de 1 et compteurs sur 32 bits");
+    if (wall_resolution_factor != 0.0 && !free_form)
+        throw std::invalid_argument("--wall-resolution exige --free-form");
     if (free_form) {
         free_form->validate();
         if (geometry_angle_degrees != 0.0) {
@@ -366,7 +368,8 @@ void NacaFlowOptimizationOptions::validate() const {
         throw std::invalid_argument("chemins incomplets pour l'optimisation NACA");
     }
     static_cast<void>(matching_temporary_root(work_directory));
-    NacaMultiblockParameters{0.02, 0.4, 0.12, geometry_angle_degrees, resolution_factor, 0.0}
+    NacaMultiblockParameters{
+        0.02, 0.4, 0.12, geometry_angle_degrees, resolution_factor, 0.0, wall_resolution_factor}
         .validate();
     gas.validate();
     static_cast<void>(freestream());
@@ -455,6 +458,13 @@ struct NacaFlowObjective::Implementation {
             request.output_path = options.work_directory / "reference.msh";
             request.parameters = {base.maximum_camber, base.camber_position, base.thickness_ratio,
                                   0.0, options.resolution_factor};
+            // Le contour de référence comporte 60 r intervalles par côté.
+            // Le nez et le bord de fuite sont fixes, soit 60 r - 1 degrés libres.
+            const double required =
+                0.5 * std::ceil(static_cast<double>(config.controls_per_side + 1U) / 30.);
+            const double tangential = std::max(required, options.wall_resolution_factor);
+            if (tangential > options.resolution_factor)
+                request.parameters.wall_resolution_factor = tangential;
             auto mesh = generate_naca_multiblock_mesh(request);
             topology.emplace(mesh);
             profile.emplace(std::move(mesh), config.controls_per_side, config.max_displacement);
@@ -535,6 +545,8 @@ struct NacaFlowObjective::Implementation {
                 // Les stencils adjoints utilisent les maillages en mémoire.
                 if (record.id != 0U) {
                     write_free_form_mesh(mesh, request.output_path);
+                    write_free_form_controls(profile->control_points(mesh),
+                                             options.work_directory / (stem + "_controls.csv"));
                     write_free_form_contour(mesh, options.work_directory / (stem + "_contour.csv"));
                 }
             } else {

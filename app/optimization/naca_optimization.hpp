@@ -68,6 +68,7 @@ struct NacaFlowOptimizationOptions {
     // Sur macOS, les anciens chemins sous /private/tmp restent acceptés.
     std::filesystem::path work_directory;
     double resolution_factor{1.0};
+    double wall_resolution_factor{0.0};
     double geometry_angle_degrees{0.0};
 
     IdealGas gas{};

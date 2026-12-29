@@ -12,13 +12,17 @@ Navier–Stokes/LES prêt pour des calculs d'ingénierie.
 
 Sous Windows x64, MSVC 2022 avec OpenMP et SFML passe les 34 tests en
 Debug et Release. Avec NVCC 11.7.64 et une GeForce RTX 2070, la suite CUDA
-passe ses 40 tests, dont les comparaisons CFD et FEM sur petits maillages.
+passe ses 42 tests, dont les comparaisons CFD et FEM sur petits maillages.
 Le solide conserve un assemblage CPU.
 
 L'[optimisation de forme](docs/SHAPE_OPTIMIZATION.md) peut intégrer la CFD
 sur une couche en CPU ou CUDA. La résolution adjointe utilise GMRES sur CPU
 par défaut. Avec la CFD CUDA, le QR sur GPU est également disponible.
-La jacobienne et les dérivées de forme restent assemblées sur CPU.
+Les chemins hybrides assemblent la jacobienne et les dérivées de forme
+sur CPU. Pour le NACA 0012 à 0° et Mach 0,3, le mode expérimental
+`resident` les calcule aussi sur GPU, avec les mesures de convergence,
+la déformation et L-BFGS. La préparation, les appels aux bibliothèques
+et les journaux restent sur CPU.
 Sur le canal laminaire de 72 cellules, l'écart maximal des trois
 composantes du gradient est inférieur à 0,011 % par rapport aux différences
 finies de simulations indépendantes. Sur le NACA 0012 à 0°, Mach 0,3,
@@ -37,10 +41,14 @@ locale ne qualifie ni le gradient complet du NACA, ni les efforts physiques.
   2022, OpenMP LLVM, SFML 3.0.2 et Gmsh 4.13.1 ont permis d'exécuter avec
   succès les 27 tests en Debug et Release. Le rendu couplé est vérifié sur
   un NACA 0012 fixe à incidence nulle. Voir le [guide Windows](docs/WINDOWS.md).
-- [forme libre](docs/SHAPE_OPTIMIZATION.md#déformation-libre) en 6 à 48
-  variables autour d'une référence NACA. Un premier gradient à 20 variables
-  a été calculé sur le NACA 0012 à Mach 0,3 et incidence nulle. Le calcul
-  a été interrompu pendant le premier essai. Aucun optimum libre validé.
+- [forme libre](docs/SHAPE_OPTIMIZATION.md#déformation-libre) en 6 à 200
+  variables autour d'une référence NACA. Le cas à 50 variables sur 10 176
+  cellules accepte une première déformation sur GPU. Le mode résident propose
+  un [lissage optionnel](docs/SHAPE_OPTIMIZATION.md#limiter-les-ondulations)
+  du déplacement vertical, sans borne angulaire stricte. Il peut aussi
+  [préconditionner les directions de recherche](docs/SHAPE_OPTIMIZATION.md#répartir-la-déformation-sur-le-profil)
+  avec la matrice de lissage. Aucune indépendance
+  en maillage ni optimalité démontrée.
 - parallélisme partagé OpenMP activé par défaut : gradients/reconstruction,
   flux CFD, accumulation conservative, CFL, diagnostics, étages SSP-RK2 et
   produit matrice-vecteur CSR FEM sont parallélisés sans modifier le schéma.

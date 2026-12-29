@@ -7,6 +7,10 @@
 
 #include "pde/mesh/mesh.hpp"
 
+namespace pde::volume::detail {
+struct GeometryInput;
+}
+
 namespace pde::app {
 
 class FreeFormInfeasible : public std::runtime_error {
@@ -23,7 +27,22 @@ class FreeFormProfile {
 
     [[nodiscard]] Mesh2d deform(std::span<const double> normalized) const;
 
+    // Matrice dense par lignes de la rugosité verticale adimensionnelle.
+    // Avec v = u - 0,5, la pénalité sans facteur de pondération est vᵀQv.
+    [[nodiscard]] std::vector<double> roughness_matrix() const;
+
+    // Repère de chaque coefficient au centre de Greville de sa base
+    // cubique, transporté par le segment de paroi sur la forme courante.
+    [[nodiscard]] std::vector<Vec2> control_points(const Mesh2d& mesh) const;
+
    private:
+    friend volume::detail::GeometryInput make_geometry_input(const FreeFormProfile&);
+
+    struct Station {
+        Index left;
+        Index right;
+        double fraction;
+    };
     struct WallMotion {
         Index node;
         std::size_t offset;
@@ -45,6 +64,7 @@ class FreeFormProfile {
     std::vector<Index> lower_;
     std::vector<WallMotion> wall_;
     std::vector<double> basis_;
+    std::vector<Station> stations_;
     std::vector<Extension> extension_;
 };
 

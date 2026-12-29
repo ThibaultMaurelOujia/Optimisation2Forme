@@ -96,11 +96,13 @@ void print_help() {
         << "                            cuda exige --backend cuda et --gradient-method adjoint\n"
         << "                            L-BFGS reste sur CPU\n"
         << "  --threads <n>             threads OpenMP (0 automatique)\n"
-        << "  --free-form <n>           3 à 24 contrôles par côté sur le NACA initial, défaut NACA "
+        << "  --free-form <n>           3 à 100 contrôles par côté sur le NACA initial, défaut "
+           "NACA "
            "m/p/t\n"
         << "  --max-displacement <r>    amplitude des contrôles en cordes dans ]0, 0.1] (défaut "
            "0.03)\n"
         << "  --resolution <facteur>    0.5 à 4 par demi-pas (défaut 1)\n"
+        << "  --wall-resolution <r>     résolution tangentielle minimale en forme libre (auto)\n"
         << "  --mach <valeur>            Mach amont strictement positif (défaut 0.2)\n"
         << "  --angle-of-attack <deg>   incidence par orientation du flux (défaut 2.5)\n"
         << "  --viscosity <Pa.s>        viscosité dynamique constante NS (défaut 1.8e-5)\n"
@@ -208,6 +210,11 @@ CommandLine parse_command_line(int argc, char** argv) {
         } else if (option == "--resolution") {
             command_line.flow.resolution_factor =
                 parse_double(require_value(index, option), option);
+        } else if (option == "--wall-resolution") {
+            command_line.flow.wall_resolution_factor =
+                parse_double(require_value(index, option), option);
+            if (command_line.flow.wall_resolution_factor <= 0.)
+                throw std::invalid_argument("--wall-resolution doit être positif");
         } else if (option == "--mach") {
             command_line.flow.mach_number = parse_double(require_value(index, option), option);
         } else if (option == "--angle-of-attack") {

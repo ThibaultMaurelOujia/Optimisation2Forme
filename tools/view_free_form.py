@@ -10,10 +10,12 @@ import tkinter as tk
 
 INK, MUTED, GRID = "#102c40", "#496478", "#dce6ed"
 GREEN, ORANGE, GRAY = "#00796c", "#b65116", "#697d8b"
+CONTROL = "#164775"
 BACKENDS = {
     "cpu": "CFD 2D sur CPU",
     "volume-cpu": "CFD monocouche sur CPU",
     "cuda": "CFD monocouche sur GPU (CUDA)",
+    "resident": "CFD, géométrie et L-BFGS sur GPU",
 }
 STATUS = {
     "converged": "CONVERGÉ",
@@ -130,13 +132,22 @@ class Run:
             pass
         self.current = max(ids, default=None)
 
-    def contour(self, evaluation):
+    def coordinates(self, evaluation, kind):
         if evaluation is None:
             return []
-        points = self.read(f"evaluation_{evaluation:06d}_contour.csv",
-                           lambda r: (number(r["x"]), number(r["y"])),
-                           final=bool(self.status))
+        return self.read(f"evaluation_{evaluation:06d}_{kind}.csv",
+                         lambda r: (number(r["x"]), number(r["y"])),
+                         final=bool(self.status))
+
+    def contour(self, evaluation):
+        points = self.coordinates(evaluation, "contour")
         return points if len(points) >= 3 else []
+
+    def controls(self, evaluation):
+        # Stations de Greville sur le contour déformé, extrados puis intrados.
+        # Les anciens dossiers sans export restent affichables sans repères.
+        points = self.coordinates(evaluation, "controls")
+        return points if len(points) >= 6 and len(points) % 2 == 0 else []
 
 
 class Viewer:
@@ -183,7 +194,7 @@ class Viewer:
         self.canvas.create_text(x, y, text=text, fill=color, anchor=anchor,
                                 font=("Segoe UI", -size, "bold" if bold else "normal"))
 
-    def profiles(self, width, bottom, initial, chosen, trial):
+    def profiles(self, width, bottom, initial, chosen, trial, controls=()):
         curves = (initial, chosen, trial)
         all_points = initial + chosen + trial
         if not all_points:
@@ -214,6 +225,15 @@ class Viewer:
             x = (30, 205, width - 185)[i]
             c.create_line(x, bottom, x + 36, bottom, fill=color, width=2, dash=dash)
             self.label(x + 46, bottom, text, color, 14, True)
+
+        # Les points suivent la forme sélectionnée, même pendant un essai.
+        if controls:
+            radius = min(3.5, max(2, (width - 100) / (2 * len(controls))))
+            for x, y in project(controls):
+                c.create_oval(x - radius, y - radius, x + radius, y + radius,
+                              fill=CONTROL, outline="white" if radius > 2.5 else "")
+            c.create_oval(397, bottom - 4, 405, bottom + 4, fill=CONTROL, outline="")
+            self.label(417, bottom, f"{count(len(controls))} points de contrôle", CONTROL, 14, True)
 
     def residuals(self, width, top, evaluation, trial):
         c, label = self.canvas, self.label
@@ -285,9 +305,11 @@ class Viewer:
             label(width - 28, 111,
                   f"Éval. {n}     J  {fr(objective, '.6g')}     CL  {fr(cl)}     CD  {fr(cd)}",
                   INK, 14, False, "e")
+        retained = run.contour(chosen)
         self.profiles(width, height - 232, run.contour(initial),
-                      run.contour(chosen) if chosen != initial else [],
-                      run.contour(evaluation) if trial else [])
+                      retained if chosen != initial else [],
+                      run.contour(evaluation) if trial else [],
+                      run.controls(chosen) if retained else [])
         self.residuals(width, height - 210, evaluation, trial)
         suffix = "s" if total > 1 else ""
         self.counter.configure(text=f"{total} forme{suffix} acceptée{suffix}")

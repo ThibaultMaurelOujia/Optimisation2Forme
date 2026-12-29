@@ -89,6 +89,45 @@ EquilibratedTranspose equilibrate_transpose(const AdjointCsrMatrix& original) {
     return result;
 }
 
+// Motif symbolique de niveau 1. Pour chaque entrée (i,k) sous la diagonale,
+// ajouter les colonnes j>k présentes dans la ligne k du motif initial.
+// Les nouvelles entrées sont nulles avant la factorisation. Le produit de
+// Krylov et le calcul du résidu vrai utilisent toujours la matrice originale.
+AdjointCsrMatrix first_level_pattern(const AdjointCsrMatrix& a) {
+    AdjointCsrMatrix result;
+    result.row_offsets.reserve(a.row_offsets.size());
+    result.row_offsets.push_back(0);
+    std::vector<Index> row_columns;
+    std::vector<Index> mark(a.row_offsets.size() - 1, invalid_index);
+    for (Index row = 0; row < mark.size(); ++row) {
+        row_columns.clear();
+        const auto append = [&](Index col) {
+            if (mark[col] != row) {
+                mark[col] = row;
+                row_columns.push_back(col);
+            }
+        };
+        auto entry = a.row_offsets[row];
+        const auto end = a.row_offsets[row + 1U];
+        for (auto j = entry; j < end; ++j) {
+            const auto k = a.columns[j];
+            append(k);
+            if (k >= row) continue;
+            for (auto p = a.row_offsets[k]; p < a.row_offsets[k + 1U]; ++p) {
+                if (a.columns[p] > k) append(a.columns[p]);
+            }
+        }
+        std::sort(row_columns.begin(), row_columns.end());
+        for (const auto col : row_columns) {
+            result.columns.push_back(col);
+            result.values.push_back(entry < end && a.columns[entry] == col ? a.values[entry++]
+                                                                           : 0.);
+        }
+        result.row_offsets.push_back(result.columns.size());
+    }
+    return result;
+}
+
 class IncompleteLu {
    public:
     explicit IncompleteLu(const AdjointCsrMatrix& matrix)
@@ -381,7 +420,9 @@ AdjointLinearSolution solve_discrete_adjoint(const AdjointCsrMatrix& matrix,
     }
 
     const auto equilibrated = equilibrate_transpose(matrix);
-    const IncompleteLu preconditioner(equilibrated.matrix);
+    AdjointCsrMatrix expanded;
+    if (options.first_level_fill) expanded = first_level_pattern(equilibrated.matrix);
+    const IncompleteLu preconditioner(options.first_level_fill ? expanded : equilibrated.matrix);
     GmresCycle cycle(dimension, std::min({dimension, options.restart, options.maximum_iterations}));
     std::vector<double> residual(d_objective_d_state.begin(), d_objective_d_state.end());
     const double max_row_scale =

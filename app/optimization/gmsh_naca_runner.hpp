@@ -31,6 +31,7 @@ struct NacaMultiblockParameters {
     double angle_degrees{-2.5};
     double resolution_factor{1.0};
     double global_rotation_degrees{0.0};
+    double wall_resolution_factor{0.0};  // Zéro conserve la résolution commune.
 
     void validate() const;
 };

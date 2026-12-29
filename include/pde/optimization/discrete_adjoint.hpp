@@ -20,6 +20,7 @@ struct AdjointLinearSolverOptions {
     std::size_t restart{40U};
     std::size_t maximum_iterations{400U};
     double relative_tolerance{1.0e-8};
+    bool first_level_fill{false};  // ILU(1) au lieu de ILU(0) pour le préconditionneur.
 };
 
 struct AdjointLinearSolution {
@@ -29,7 +30,7 @@ struct AdjointLinearSolution {
 };
 
 // Résout Aᵀ λ = ∂J/∂U par GMRES redémarré. L'équilibrage des lignes de Aᵀ
-// et le préconditionneur ILU(0) préservent l'équation. La décision de
+// et le préconditionneur ILU préservent l'équation. La décision de
 // convergence repose sur le résidu L2 du système original. En cas d'échec,
 // lève une exception et ne fournit pas de gradient adjoint approximatif.
 [[nodiscard]] AdjointLinearSolution solve_discrete_adjoint(

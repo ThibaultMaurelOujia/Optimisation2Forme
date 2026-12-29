@@ -88,6 +88,13 @@ void check_restarted_gmres() {
     }
 
     const auto result = pde::solve_discrete_adjoint(matrix, rhs, {2U, 100U, 1.0e-11});
+    const auto filled = pde::solve_discrete_adjoint(matrix, rhs, {2U, 100U, 1.e-11, true});
+    require(filled.relative_residual <= 1.e-11 && filled.iterations < result.iterations,
+            "résidu ou efficacité de ILU(1) incorrect sur le stencil à cinq points");
+    for (std::size_t row = 0; row < dimension; ++row) {
+        require(std::abs(filled.lambda[row] / expected[row] - 1.) < 1.e-8,
+                "le remplissage modifie la solution du système original");
+    }
     require(result.iterations > 2U, "le test n'a pas exercé de redémarrage GMRES");
     require(result.relative_residual <= 1.0e-11, "tolérance du vrai résidu GMRES non respectée");
     for (std::size_t row = 0U; row < dimension; ++row) {

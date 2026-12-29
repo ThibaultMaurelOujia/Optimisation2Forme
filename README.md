@@ -78,7 +78,22 @@ py -3 tools/run_free_form.py --backend cuda --adjoint-backend cuda
 désactive la fenêtre. Fermer la fenêtre laisse le solveur tourner.
 Utiliser Ctrl+C dans le terminal pour arrêter le calcul.
 
-L'exécutable `pde_optimize_naca` accepte directement `--free-form N` de 3 à 24
+### Optimisation résidente sur GPU
+
+Après compilation CUDA, cette commande utilise 25 paramètres par côté et
+un maillage de 10 426 nœuds. Les points bleus sur la forme retenue repèrent
+les 50 fonctions de déformation.
+
+```powershell
+py -3 tools/run_free_form.py --backend resident --resolution 1 --controls 25
+```
+
+Le [chemin résident](docs/SHAPE_OPTIMIZATION.md#optimisation-résidente-sur-gpu)
+garde les champs, la jacobienne et les calculs de forme sur la carte.
+La préparation Gmsh, le pilotage des appels et le suivi restent sur l'hôte.
+Les trois autres modes restent disponibles.
+
+L'exécutable `pde_optimize_naca` accepte directement `--free-form N` de 3 à 100
 par côté, `--max-displacement r` dans ]0, 0.1] (0,03 par défaut) et
 `--threads n` (0 automatique). Le mode libre utilise l'adjoint par défaut.
 Sans `--free-form`, il conserve la famille NACA à trois paramètres et les

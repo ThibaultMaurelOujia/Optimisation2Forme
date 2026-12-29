@@ -42,8 +42,19 @@ function(pde_device_module source)
     target_sources(pde_volume PRIVATE "${obj}")
 endfunction()
 
-pde_device_module(src/volume/cuda_flow.cu src/volume/device.hpp src/volume/kernels.hpp
+pde_device_module(src/volume/cuda_flow.cu src/volume/cuda_step.cuh src/volume/device.hpp src/volume/kernels.hpp
     include/pde/volume/flux.hpp)
+pde_device_module(src/volume/resident.cu src/volume/resident.hpp src/volume/resident_metric.hpp
+    src/volume/resident_adjoint.cuh src/volume/resident_geometry.cuh
+    src/volume/resident_geometry.hpp src/volume/resident_lbfgs.cuh src/volume/resident_smoothing.cuh
+    src/volume/cuda_step.cuh src/volume/device.hpp src/volume/kernels.hpp
+    include/pde/volume/flux.hpp)
+add_executable(pde_resident app/optimization/pde_resident.cpp)
+target_include_directories(pde_resident PRIVATE src/volume)
+target_link_libraries(pde_resident PRIVATE pde::app_support CUDA::cusolver CUDA::cusparse CUDA::cudart)
+if(PDE_GMSH_EXECUTABLE)
+    target_compile_definitions(pde_resident PRIVATE PDE_DEFAULT_GMSH_EXE="${PDE_GMSH_EXECUTABLE}")
+endif()
 pde_device_module(src/fem/cuda_cg.cu src/fem/cuda_cg_device.hpp)
 target_sources(pde_volume PRIVATE src/volume/cuda_flow.cpp src/fem/cuda_cg.cpp)
 if(WIN32)
@@ -61,11 +72,23 @@ else()
 endif()
 target_compile_definitions(pde_volume PUBLIC PDE_HAS_CUDA=1)
 if(BUILD_TESTING)
-    foreach(name IN ITEMS cuda_smoke cuda_cg_tests cuda_flow_tests)
+    pde_device_module(tests/resident_lbfgs_tests.cu src/volume/resident_lbfgs.cuh src/volume/resident_smoothing.cuh)
+    foreach(name IN ITEMS cuda_smoke cuda_cg_tests cuda_flow_tests resident_lbfgs_tests)
         add_executable(pde_${name} tests/${name}.cpp)
         target_link_libraries(pde_${name} PRIVATE pde::volume)
         add_test(NAME pde_${name} COMMAND pde_${name})
         set_tests_properties(pde_${name} PROPERTIES LABELS "volume;cuda" RUN_SERIAL TRUE
             ENVIRONMENT "OMP_NUM_THREADS=1;OMP_DYNAMIC=FALSE")
     endforeach()
+    if(PDE_GMSH_EXECUTABLE)
+        pde_device_module(tests/resident_geometry_tests.cu src/volume/resident_geometry.cuh
+            src/volume/resident_geometry.hpp src/volume/kernels.hpp include/pde/volume/flux.hpp)
+        add_executable(pde_resident_geometry_tests tests/resident_geometry_tests.cpp)
+        target_include_directories(pde_resident_geometry_tests PRIVATE src/volume)
+        target_link_libraries(pde_resident_geometry_tests PRIVATE pde::app_support)
+        add_test(NAME pde_resident_geometry_tests COMMAND pde_resident_geometry_tests
+            "${PDE_GMSH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/meshes/naca2412_multiblock.geo")
+        set_tests_properties(pde_resident_geometry_tests PROPERTIES LABELS "gmsh;optimization;volume;cuda"
+            RUN_SERIAL TRUE TIMEOUT 60 ENVIRONMENT "OMP_NUM_THREADS=1;OMP_DYNAMIC=FALSE")
+    endif()
 endif()

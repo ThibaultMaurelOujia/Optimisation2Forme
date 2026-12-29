@@ -229,7 +229,8 @@ Plane Surface(center_wake_surface) = {center_wake_loop};
 // Les intervalles et progressions du contour viennent de l'include commun.
 // Les nombres ci-dessous concernent uniquement la direction normale et le sillage.
 normal_intervals = Ceil(32 * resolution_factor);
-wake_intervals = Ceil(96 * resolution_factor);
+// Garder un premier intervalle de sillage comparable à la dernière arête.
+wake_intervals = Ceil(96 * tangential_factor);
 wake_cross_intervals = trailing_edge_intervals;
 
 outer_wake_total_ratio = 2.0;

@@ -179,4 +179,18 @@ void write_free_form_contour(const Mesh2d& mesh, const std::filesystem::path& pa
     write_new_file(path, output.view());
 }
 
+void write_free_form_controls(std::span<const Vec2> points, const std::filesystem::path& path) {
+    if (points.empty()) throw std::invalid_argument("repères de forme absents");
+    std::ostringstream output;
+    output.exceptions(std::ios::badbit | std::ios::failbit);
+    output.imbue(std::locale::classic());
+    output << std::setprecision(std::numeric_limits<double>::max_digits10) << "x,y\n";
+    for (const auto point : points) {
+        if (!std::isfinite(point.x) || !std::isfinite(point.y))
+            throw std::invalid_argument("repère de forme non fini");
+        output << point.x << ',' << point.y << '\n';
+    }
+    write_new_file(path, output.view());
+}
+
 }  // namespace pde::app

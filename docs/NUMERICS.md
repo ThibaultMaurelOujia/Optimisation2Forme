@@ -768,6 +768,45 @@ aires et moments avant le calcul du résidu à état conservatif figé. La
 valeur CFD évaluée pendant Armijo repart d'un champ uniforme. Les critères
 stationnaires et l'objectif aérodynamique sont communs aux deux modes.
 
+### Lissage du déplacement en mode résident
+
+L'option `--smoothing-lambda` définit le poids non négatif λ du terme
+`J = J_aéro + λ R`. On somme, sur l'extrados et l'intrados séparément,
+l'intégrale du carré de la dérivée seconde du déplacement vertical.
+Les abscisses sont celles du profil initial. Déplacements et abscisses
+sont divisés par la corde de référence. Ni la courbure d'origine du NACA,
+ni le segment de fermeture du bord de fuite ne sont pénalisés.
+
+Pour chaque station intérieure, soient `h₋` et `h₊` les intervalles en abscisse,
+`p₋` et `p₊` les pentes du déplacement sur ces deux intervalles, et
+`w = (h₋ + h₊)/2`. La contribution à R vaut `(p₊ − p₋)² / w`.
+La dérivée seconde utilise ainsi l'espacement non uniforme de la paroi.
+Les deux extrémités fixes sont incluses dans les stencils voisins.
+
+Le déplacement dépend linéairement de `d = u − 0,5` pour les coefficients
+normalisés u. La préparation assemble une fois la matrice symétrique Q
+telle que `R = dᵀ Q d`. Le GPU calcule la valeur pour la recherche d'Armijo
+et ajoute `2 λ Q d` au gradient aérodynamique. Le terme ne dépendant pas
+de l'état fluide, il ne change ni l'adjoint ni ses différences à état figé.
+
+### Préconditionnement des directions de forme
+
+L'option `--smooth-directions` de `pde_resident` utilise le même Q pour
+coordonner le mouvement des coefficients dès la première proposition.
+Le coût, le gradient publié, la projection aux bornes et le contrôle
+d'Armijo restent identiques. Pour λ strictement positif, on factorise
+une fois `2 λ (Q + ε I) = L Lᵀ` sur l'hôte. Le décalage ε vaut le maximum
+diagonal de Q multiplié par le nombre de variables et l'epsilon machine.
+Il sert uniquement à la factorisation.
+
+Dans la double boucle L-BFGS, la carte applique `M = (L Lᵀ)⁻¹` par deux
+résolutions triangulaires. La première direction intérieure est `−M g`.
+Avec une paire de déplacements s et de différences de gradients y, la
+matrice initiale de la récurrence est `M (sᵀy)/(yᵀMy)`. La direction est
+réduite uniformément si sa norme infinie dépasse 0,5 avant projection
+du candidat. Une direction sans descente entraîne le repli sur le
+gradient projeté habituel. Aucun mode de cambrure n'est imposé.
+
 ## Branche de calcul en volume
 
 [CFD 3D](VOLUME_FLUX.md) et [FEM 3D](ELASTICITY3D.md) détaillent le schéma
@@ -808,7 +847,8 @@ flux. La pente dépend des voisines immédiates. Une face intérieure utilise
 deux pentes, ce qui étend le support du résidu à deux traversées de face.
 Une face de paroi utilise seulement la pente de sa cellule propriétaire.
 
-La résolution du système transposé utilise GMRES et ILU(0) sur CPU ou
+La résolution du système transposé utilise GMRES sur CPU avec ILU(0)
+en 2D historique, ILU(1) en monocouche avec permutation RCM, ou
 une factorisation QR creuse en double précision sur GPU. Sur le chemin
 CUDA, la dissection emboîtée limite le remplissage et le seuil de
 singularité vaut `1e-14` après équilibrage des lignes de la transposée.

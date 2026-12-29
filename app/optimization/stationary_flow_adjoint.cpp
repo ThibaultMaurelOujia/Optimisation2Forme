@@ -94,7 +94,14 @@ AdjointLinearSolution solve_reordered(const std::vector<std::vector<Index>>& ste
             reordered.row_offsets.push_back(reordered.columns.size());
         }
     }
-    auto result = solve_discrete_adjoint(reordered, b);
+    // La connectivité du maillage détermine le conditionnement, même pour
+    // un même nombre de cellules. Garder une base de Krylov plus longue
+    // permet de corriger le résidu vrai après le premier cycle sur le NACA.
+    AdjointLinearSolverOptions options;
+    options.first_level_fill = true;
+    options.restart = 400U;
+    options.maximum_iterations = 700U;
+    auto result = solve_discrete_adjoint(reordered, b, options);
     for (Index cell = 0; cell < n; ++cell) {
         for (std::size_t k = 0; k < components; ++k) {
             b[dof(order[cell], k)] = result.lambda[dof(cell, k)];

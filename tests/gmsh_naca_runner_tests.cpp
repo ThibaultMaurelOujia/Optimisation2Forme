@@ -93,6 +93,13 @@ void test_arguments_are_structured_and_complete() {
             "cambrure maximale perdue dans argv");
     require(std::abs(set_number_value(arguments, "thickness_ratio") - 0.14) < 1.0e-15,
             "épaisseur perdue dans argv");
+    request.parameters.wall_resolution_factor = 3.0;
+    require(set_number_value(pde::app::build_gmsh_naca_arguments(request),
+                             "wall_resolution_factor") == 3.,
+            "résolution de paroi perdue dans argv");
+    request.parameters.wall_resolution_factor = 2.;
+    require_invalid([&request] { request.validate(); },
+                    "résolution de paroi inférieure à la résolution de base acceptée");
 }
 
 void test_parameter_bounds_and_resolution_grid() {

@@ -114,3 +114,74 @@ un résidu relatif de `9,59e-10` sur CPU et `5,50e-14` sur GPU.
 Le contrôle automatique vérifie les nouvelles matrices avant résolution.
 Une fonction avec discontinuité proche et un échec persistant exercent
 respectivement la réduction du pas et le refus d'une dérivée incohérente.
+
+## Optimisation de forme libre sur GPU à 50 paramètres
+
+Le mode CUDA résident réunit la CFD monocouche, les mesures de convergence,
+la géométrie, le gradient adjoint et les calculs de L-BFGS sur la carte.
+Les 42 tests CUDA passent, y compris les comparaisons de géométrie et
+d'optimisation avec le CPU. Les marqueurs du contour représentent les
+25 paramètres de chaque face du NACA 0012 à 0° et Mach 0,3.
+
+Sur le même état initial convergé de 10 176 cellules, l'écart relatif L2
+entre les 50 composantes des gradients CPU et CUDA est de 3,17e-10. Le
+GMRES volumique plafonnait à 400 itérations avec redémarrage à 120. Avec
+redémarrage à 400 et limite de 700, il converge en 445 itérations sur
+cet état. Le seuil de résidu reste inchangé.
+
+Sur RTX 2070, une première déformation, profil initial et deux gradients
+compris, prend 239 s en mode résident et 234 s en CFD CUDA avec adjoint CPU.
+Les deux modes effectuent 222 500 pas et ramènent l'objectif de 0,40646 à
+0,03026. La portance atteint 0,16734 et la traînée augmente de 0,00646 à
+0,01959. À 2 544 cellules les deux durées sont de 46,3 s et 45,4 s.
+Ces passages uniques avec d'autres tâches en cours ne suffisent pas à
+départager les deux variantes. Le QR est plus coûteux que GMRES sur ces
+cas. L'indépendance en maillage et l'optimalité restent à établir.
+
+## Lissage du déplacement de la paroi sur GPU
+
+Le paramètre `--smoothing-lambda` du mode résident pondère la somme des
+intégrales discrètes du carré de la dérivée seconde du déplacement vertical.
+Le terme et son gradient sont calculés sur la carte. Un poids nul conserve
+le comportement antérieur. Des différences centrées sur la géométrie
+vérifient les 50 composantes du gradient du terme de lissage. Les 34 tests
+Debug, 34 Release, 42 CUDA et 6 tests ciblés sous AddressSanitizer passent
+sur Windows avec MSVC et la RTX 2070.
+
+Le cas à 10 426 nœuds, 10 176 cellules et 50 variables reprend les paramètres
+du NACA 0012 à 0° et Mach 0,3. L'ancienne optimisation s'est arrêtée à la
+demande de l'utilisateur après deux déformations acceptées. Pour le nouvel
+essai, λ vaut 0,01. Le maillage de référence, le gradient initial après
+99 700 pas et le premier contour proposé sont identiques aux données sans
+lissage. La première déformation historique a une valeur R de 179,36,
+soit une pénalité de 1,79 avec ce poids. La pente moyenne sur les derniers
+3 % de la corde est mesurée par la sécante de la ligne moyenne du profil.
+Le poids est expérimental et ne garantit ni une limite angulaire ni une
+amélioration de la traînée à portance égale.
+
+## Direction de recherche lissée pour la forme libre
+
+Le commutateur optionnel `--smooth-directions` réutilise la matrice de la
+pénalité pour préconditionner L-BFGS. La préparation factorise la matrice une
+fois et le calcul des directions reste sur la carte. La CFD, le calcul du
+gradient et le critère d'acceptation restent inchangés.
+
+Le cas de comparaison part du même NACA 0012 à 0° et Mach 0,3, avec 25
+coefficients par côté, une borne de 2 % de corde, 10 176 cellules, une
+cible de portance de 0,2 et λ = 0,01. Le champ initial converge en 99 700
+pas. Les 50 composantes du gradient initial sont identiques dans les deux
+journaux. L'écart maximal entre le premier contour proposé par la carte et
+une résolution dense indépendante est inférieur à 3e-15 corde. Les deux
+tests ciblés Debug, les 42 tests CUDA Release et le contrôle mémoire de
+L-BFGS avec Compute Sanitizer passent sur la RTX 2070.
+
+Sur le premier essai préconditionné, la CFD converge après 104 900 pas
+et la première déformation est acceptée. À portance proche, la septième
+déformation classique donne Cl = 0,16639 et Cd = 0,008053, contre
+Cl = 0,16615 et Cd = 0,007524 pour la première déformation préconditionnée.
+La cambrure à mi-corde passe de 0,090 % à 1,956 % et la pente moyenne
+arrière, mesurée sur les derniers 3 % de corde, de −9,71° à −1,39°.
+La traînée calculée est inférieure de 6,56 % pour ces deux points. Le test
+préconditionné est limité à une itération, avec une cible de portance
+encore non atteinte. Aucune conclusion sur l'optimalité, l'indépendance
+en maillage ou les durées des calculs simultanés sur une carte partagée.

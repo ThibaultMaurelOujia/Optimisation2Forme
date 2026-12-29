@@ -212,7 +212,7 @@ et reste un smoke de câblage, pas un benchmark physique.
 
 `free_form_profile_tests.cpp` vérifie les déplacements indépendants sur les
 deux faces du profil, le caractère normal, les ancrages, l'épaisseur et les
-rejets pour 3, 10 et 24 contrôles par côté. `free_form_output_tests.cpp`
+rejets et repères pour 3, 10, 24, 25 et 100 contrôles par côté. `free_form_output_tests.cpp`
 contrôle le retour MSH, les tags, l'ordre du contour et le refus d'écrasement.
 Le test d'intégration NACA vérifie également un cas à 10 variables, les
 21 évaluations centrées, un pas Armijo et les journaux. Son unique pas CFD
@@ -255,3 +255,17 @@ pas SSP-RK2 et un système CSR 2 × 2. `pde_cuda_flow_tests` et
 `pde_cuda_cg_tests` comparent les résultats CPU et CUDA sur des cas plus
 larges. Ces trois exécutables exigent le préréglage `cuda` et une carte
 compatible pour leur exécution. Le script de mesure n'est pas une cible CTest.
+
+Les tests CUDA `pde_resident_geometry_tests` et `pde_resident_lbfgs_tests`
+comparent le déplacement des nœuds, les métriques et les refus géométriques,
+puis les propositions, acceptations et critères d'arrêt au CPU.
+`python3 -B tests/test_view_free_form.py` contrôle les repères du visualiseur.
+
+Le test du profil libre compare la matrice de lissage à une somme indépendante
+sur le contour déformé et vérifie les 50 dérivées par différences centrées.
+Le test CUDA de L-BFGS vérifie aussi la valeur totale et le gradient avec
+un terme croisé, sans modifier la valeur aérodynamique de référence.
+
+Le test L-BFGS résident vérifie la factorisation de la métrique, la direction
+sur deux coefficients couplés, le raccourcissement d'un pas par Armijo et
+la mise à jour quasi-Newton suivante par une référence analytique.

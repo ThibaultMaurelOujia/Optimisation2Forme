@@ -165,9 +165,15 @@ Line(airfoil_trailing_edge) = {
 
 // Nombres d'intervalles et rapports totaux partagés. Le raffinement multiplie
 // les intervalles ; la racine conserve la même transformation géométrique.
-nose_intervals = Ceil(24 * resolution_factor);
-forward_intervals = Ceil(16 * resolution_factor);
-aft_intervals = Ceil(32 * resolution_factor);
+// En forme libre, on peut raffiner la paroi indépendamment des couches
+// normales. Sans paramètre explicite, les nombres historiques sont inchangés.
+tangential_factor = resolution_factor;
+If (Exists(wall_resolution_factor))
+  tangential_factor = Max(resolution_factor, wall_resolution_factor);
+EndIf
+nose_intervals = Ceil(24 * tangential_factor);
+forward_intervals = Ceil(16 * tangential_factor);
+aft_intervals = Ceil(32 * tangential_factor);
 trailing_edge_intervals = Ceil(2 * resolution_factor);
 
 aft_total_ratio = 6.0;

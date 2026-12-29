@@ -86,6 +86,9 @@ grandes déformations ou une analyse structurelle de production.
 Dans `naca2412_multiblock.geo`, les stations extérieures restent à `x=1.6` et
 `x=3`, avec `y=+-1`. La ligne centrale du sillage part du milieu analytique du
 bord de fuite et reste horizontale ; sa demi-hauteur à la sortie vaut `0.002`.
+En forme libre, `wall_resolution_factor` peut raffiner le contour et le
+sillage indépendamment de la direction normale. Le réglage se fait depuis
+`--wall-resolution` et concerne uniquement la géométrie multibloc de référence.
 Le profil et la résolution demeurent paramétriques pour l'optimisation et le
 raffinement, mais aucun paramètre de forte incidence ne peut incliner la sortie
 de ce fichier.

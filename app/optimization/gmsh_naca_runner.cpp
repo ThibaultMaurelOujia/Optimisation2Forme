@@ -163,6 +163,10 @@ void run_without_shell(std::vector<std::string> arguments) {
 }  // namespace
 
 void NacaMultiblockParameters::validate() const {
+    if (wall_resolution_factor != 0.0 &&
+        (!in_closed_interval(wall_resolution_factor, resolution_factor, 4.) ||
+         2.0 * wall_resolution_factor != std::round(2.0 * wall_resolution_factor)))
+        throw std::invalid_argument("résolution tangentielle invalide");
     const double doubled_resolution = 2.0 * resolution_factor;
     const double nearest_half_step = std::round(doubled_resolution);
     const double step_tolerance =
@@ -202,6 +206,9 @@ std::vector<std::string> build_gmsh_naca_arguments(const GmshNacaMeshRequest& re
     append_number(arguments, "thickness_ratio", request.parameters.thickness_ratio);
     append_number(arguments, "angle_degrees", request.parameters.angle_degrees);
     append_number(arguments, "resolution_factor", request.parameters.resolution_factor);
+    if (request.parameters.wall_resolution_factor > 0.)
+        append_number(arguments, "wall_resolution_factor",
+                      request.parameters.wall_resolution_factor);
     append_number(arguments, "global_rotation_degrees", request.parameters.global_rotation_degrees);
     append_number(arguments, "Mesh.Binary", 0.0);
     arguments.emplace_back("-nt");
