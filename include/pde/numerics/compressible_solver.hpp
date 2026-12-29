@@ -46,6 +46,7 @@ struct StationaryRunResult {
     std::vector<StationaryHistorySample> history;
 };
 
+using StationarySampleObserver = std::function<void(const StationaryHistorySample&)>;
 using StepObserver = std::function<void(std::uint64_t step, double time,
                                         const Field<compressible_component_count>& solution)>;
 using ReferenceStateSchedule = std::function<PrimitiveState(double time)>;
@@ -69,7 +70,8 @@ class CompressibleSolver {
         const AerodynamicReference& reference);
     [[nodiscard]] StationaryRunResult run_until_stationary(
         const StationaryConvergenceOptions& options, const AerodynamicReference& reference,
-        std::span<const std::int32_t> boundary_tags = {}, const StepObserver& observer = {});
+        std::span<const std::int32_t> boundary_tags = {}, const StepObserver& observer = {},
+        const StationarySampleObserver& on_sample = {});
 
     [[nodiscard]] const Field<compressible_component_count>& solution() const noexcept {
         return solution_;

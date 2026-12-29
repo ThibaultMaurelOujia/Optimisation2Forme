@@ -14,6 +14,7 @@
 
 #include "gmsh_naca_runner.hpp"
 #include "naca_optimization.hpp"
+#include "pde/io/gmsh_reader.hpp"
 #include "pde/mesh/mesh_quality.hpp"
 #include "pde/optimization/finite_difference_objective.hpp"
 #include "pde/optimization/shape_optimization.hpp"
@@ -243,11 +244,82 @@ void test_cold_cfd_finite_difference_and_optimizer_path() {
               << ", solves froids=" << flow_statistics.attempted_evaluation_count << '\n';
 }
 
+// Vérifie le contrat des dimensions, du cache et des journaux. Le seul
+// pas CFD de ce test n'est jamais utilisé pour qualifier une force.
+void test_free_form_optimization() {
+    const TemporaryDirectory temporary;
+    pde::app::NacaFlowOptimizationOptions options;
+    options.gmsh_executable = PDE_TEST_GMSH_EXECUTABLE;
+    options.geometry_path = PDE_TEST_NACA_GEO;
+    options.work_directory = temporary.path() / "free";
+    options.resolution_factor = 0.5;
+    options.mach_number = 0.3;
+    options.angle_of_attack_degrees = 0.0;
+    options.free_form = pde::app::FreeFormOptions{{0.0, 0.4, 0.12}, 5U, 0.03};
+    options.stationary.cfl = 0.05;
+    options.stationary.maximum_steps = 1U;
+    options.stationary.sampling_interval_steps = 1U;
+    options.stationary.stability_window_size = 2U;
+    options.stationary.residual_tolerance = 1.0e100;
+    options.stationary.lift_stability_tolerance = 1.0e100;
+    options.stationary.drag_stability_tolerance = 1.0e100;
+    options.validate();
+    const auto bounds = options.design_bounds();
+    const auto initial = options.initial_variables(options.free_form->reference);
+    require(initial.size() == 10U && initial.size() == bounds.size() &&
+                std::all_of(initial.begin(), initial.end(), [](double x) { return x == 0.5; }),
+            "point neutre libre incorrect");
+    pde::app::NacaFlowObjective flow(options);
+    bool rejected = false;
+    try {
+        static_cast<void>(flow.evaluate(std::array<double, 3>{0.5, 0.5, 0.5}));
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    require(rejected && flow.statistics().attempted_evaluation_count == 0U,
+            "dimension incorrecte débitée");
+    pde::FiniteDifferenceObjectiveOptions fd;
+    fd.variables.assign(bounds.size(), {1.0e-3, 1.0});
+    pde::FiniteDifferenceObjective derivative(flow.as_scalar_objective(), bounds, fd);
+    auto base = derivative.value_and_gradient(initial);
+    require(base.is_feasible() && base.gradient.size() == 10U &&
+                flow.statistics().attempted_evaluation_count == 21U,
+            "gradient libre centré incomplet");
+    const auto ref = pde::GmshReader::read(options.work_directory / "reference.msh");
+    const auto neutral = pde::GmshReader::read(options.work_directory / "evaluation_000001.msh");
+    require(ref.node_x == neutral.node_x && ref.node_y == neutral.node_y &&
+                ref.cell_nodes == neutral.cell_nodes &&
+                ref.face_boundary_tag == neutral.face_boundary_tag,
+            "origine du mode libre différente du NACA");
+    pde::BoundedLbfgsOptions lbfgs;
+    lbfgs.maximum_iterations = 1U;
+    lbfgs.projected_gradient_tolerance = 1.0e-14;
+    std::size_t next = 0U;
+    const auto result = pde::minimize_bounded_lbfgs(
+        derivative.as_objective(), initial, bounds, lbfgs,
+        [&](std::size_t i, std::span<const double> position, double value) {
+            require(i == next++, "ordre incorrect des points acceptés");
+            flow.record_accepted(i, position, value);
+        });
+    require(next == 2U && result.iteration_count == 1U && result.evaluation.value < base.value,
+            "le pas libre n'a pas diminué l'objectif");
+    require(line_count(options.work_directory / "accepted.csv") == 3U &&
+                line_count(options.work_directory / "evaluation_000001_contour.csv") ==
+                    static_cast<std::size_t>(
+                        std::count(ref.face_boundary_tag.begin(), ref.face_boundary_tag.end(), 3)) +
+                        2U,
+            "journaux du contour ou des points acceptés incorrects");
+    require(line_count(options.work_directory / "progress.csv") ==
+                1U + 2U * flow.statistics().feasible_evaluation_count,
+            "progression CFD incomplète");
+}
+
 }  // namespace
 
 int main() {
     try {
         test_cold_cfd_finite_difference_and_optimizer_path();
+        test_free_form_optimization();
         std::cout << "[OK] remaillage, NS, convergence, charges, FD total et L-BFGS\n";
         return 0;
     } catch (const std::exception& error) {

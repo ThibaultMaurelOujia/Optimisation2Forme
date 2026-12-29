@@ -4,9 +4,11 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 #include "pde/numerics/stationary_convergence.hpp"
 #include "pde/optimization/finite_difference_objective.hpp"
@@ -44,6 +46,14 @@ normalized_naca_design_bounds();
 
 [[nodiscard]] std::filesystem::path naca_optimization_temporary_root();
 
+struct FreeFormOptions {
+    NacaPhysicalDesign reference{};
+    std::size_t controls_per_side{10U};
+    double max_displacement{0.03};
+
+    void validate() const;
+};
+
 struct NacaFlowOptimizationOptions {
     std::filesystem::path gmsh_executable{"gmsh"};
     std::filesystem::path geometry_path;
@@ -72,6 +82,10 @@ struct NacaFlowOptimizationOptions {
     StationaryConvergenceOptions stationary{};
     std::size_t maximum_evaluations{200U};
     bool retain_primal_for_adjoint{false};
+    std::optional<FreeFormOptions> free_form;
+
+    [[nodiscard]] std::vector<VariableBounds> design_bounds() const;
+    [[nodiscard]] std::vector<double> initial_variables(const NacaPhysicalDesign& initial) const;
 
     void validate() const;
     [[nodiscard]] PrimitiveState freestream() const;
@@ -105,6 +119,9 @@ class NacaFlowObjective {
     [[nodiscard]] ObjectiveEvaluation evaluate_adjoint(
         std::span<const double> normalized_design,
         const FiniteDifferenceObjectiveOptions& shape_difference_options);
+    // Journal des seuls points réellement retenus, y compris si le gradient
+    // a nécessité d'autres évaluations par différences finies.
+    void record_accepted(std::size_t iteration, std::span<const double> design, double objective);
     [[nodiscard]] ScalarObjective as_scalar_objective();
     [[nodiscard]] NacaFlowObjectiveStatistics statistics() const noexcept;
     [[nodiscard]] const std::filesystem::path& work_directory() const noexcept;

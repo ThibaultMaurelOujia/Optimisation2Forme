@@ -33,6 +33,8 @@
 | 2026-08-09 | Checkpoint record monotone | Implémenté et sauvegarde réelle sécurisée | Tout `--checkpoint` maintient automatiquement un second fichier `-furthest`, surchargeable par `--checkpoint-record`. Sous verrou interprocessus, temps puis pas sont comparés après validation complète ; un état antérieur, un record incompatible ou corrompu ne remplace jamais la cible. Tests séquentiels et écrivains concurrents, smoke CLI antérieur/postérieur. Le script multiniveau archive r1/r2 sous `saved_checkpoints/`. Une archive immuable du run Vreman grossier a été relue au pas 153 000, `t=0.0563502`, puis le record persistant a été avancé au pas 156 501, `t=0.0576522`. |
 | 2026-09-28 | Acoustique 3D structurée | Socle CPU vérifié, CUDA écrit non qualifié | Sous-projet autonome FDTD pression seule, grille cartésienne, bords résistifs passifs, obstacles voxelisés, CLI CSV/VTK et backend CUDA optionnel. Les 12 tests C++ passent en Debug, Release et ASan/UBSan avec les Command Line Tools autonomes ; ils couvrent topologie sûre, ordre modal `>1,8`, énergie rigide `<5e-12`, RT60 synthétique `1,6 s` et contrat du stub CUDA. Le préprocesseur chambre passe 11 tests et représente désormais le linteau, la porte ouverte contre le mur et une embrasure de couloir explicitement non qualifiée. Les anciens pics à 1,25/2 kHz sont consignés comme artefacts non reproductibles ; la réverbération haute fréquence reste à caractériser. `nvcc` est absent ; aucune performance GPU ni chambre calibrée n'est revendiquée. |
 | 2026-12-27 | Adjoint discret stationnaire | Option CLI vérifiée sur canal laminaire | Un solve direct au point central, Jacobienne CSR colorée, GMRES/ILU(0), puis résidus de forme à état figé. Sur 72 quads, écart relatif maximal du gradient `1,05e-4` face à six solves directs stationnaires, neuf itérations GMRES pour un résidu `4,83e-10`. Un pas Armijo réduit `J` de `3,12219481` à `3,11996234` en deux solves directs. |
+| 2026-12-27 | CMake commun et Windows x64 | Cinq exécutables en Debug et Release | Visual Studio 2022, OpenMP LLVM, SFML 3.0.2, Gmsh 4.13.1. 24 tests réussis sur 24 exécutés dans chaque configuration. Seul le test d’optimisation sur profil a été écarté. Identité bit à bit à 1, 4, 6 et 8 threads. Vue couplée du NACA 0012 fixe à 0°, 122 arêtes conformes. macOS à vérifier sur Mac. |
+| 2026-12-27 | Forme libre sur multibloc NACA | Implémentation et vérifications | 6 à 48 variables, B-splines cubiques normales et prolongement quintique. 27/27 tests Debug et Release sous Windows et quatre contrôles ASan. Premier gradient adjoint sur le 0012 à 20 variables, 40 géométries perturbées et 33 itérations GMRES. Essai arrêté avant le premier pas retenu. |
 
 ## Prochaine priorité
 
@@ -47,3 +49,10 @@ la structure, la prochaine preuve est un cantilever publié avec erreur
 d'énergie et étude de la singularité du support, puis une géométrie P2 courbe
 séparée ; le couplage bidirectionnel attend ensuite un transfert de déplacement
 et un mouvement de maillage vérifiés.
+
+## Organisation des cibles et applications
+
+Séparation des modules CMake et des points d’entrée par usage. Le premier
+instantané conserve le portage Windows, OpenMP, SFML et le mode de forme libre
+présents localement. Les 27 tests Debug ont réussi **avant** le déplacement
+des fichiers. La suite numérique attend un lancement explicite.

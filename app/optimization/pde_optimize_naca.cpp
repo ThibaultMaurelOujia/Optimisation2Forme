@@ -6,6 +6,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -13,6 +14,7 @@
 
 #include "naca_optimization.hpp"
 #include "optimization_cli_status.hpp"
+#include "pde/core/parallel.hpp"
 #include "pde/optimization/finite_difference_objective.hpp"
 #include "pde/optimization/shape_optimization.hpp"
 
@@ -34,6 +36,7 @@ struct CommandLine {
     GradientMethod gradient_method{GradientMethod::FiniteDifference};
     double finite_difference_step{1.0e-2};
     pde::BoundedLbfgsOptions optimizer;
+    std::size_t threads{0U};
     bool help{false};
 };
 
@@ -64,6 +67,11 @@ void print_help() {
         << "  --gmsh <exécutable>       Gmsh explicite ou trouvé dans PATH\n"
         << "  --geometry <fichier.geo>  famille NACA multibloc paramétrée\n"
         << "  --work-directory <dir>   dossier neuf sous le répertoire temporaire du système\n"
+        << "  --threads <n>             threads OpenMP (0 automatique)\n"
+        << "  --free-form <n>           3 à 24 contrôles par côté sur le NACA initial, défaut NACA "
+           "m/p/t\n"
+        << "  --max-displacement <r>    amplitude des contrôles en cordes dans ]0, 0.1] (défaut "
+           "0.03)\n"
         << "  --resolution <facteur>    0.5 à 4 par demi-pas (défaut 1)\n"
         << "  --mach <valeur>            Mach amont strictement positif (défaut 0.2)\n"
         << "  --angle-of-attack <deg>   incidence par orientation du flux (défaut 2.5)\n"
@@ -79,8 +87,8 @@ void print_help() {
         << "  --window <n>              fenêtre stable, au moins 2 (défaut 8)\n"
         << "  --residual-tolerance <r>  seuil du résidu adimensionné (défaut 1e-6)\n"
         << "  --load-tolerance <r>      étendue maximale de CL et CD (défaut 1e-4)\n"
-        << "  --gradient-method <mode> finite-difference (défaut) ou adjoint\n"
-        << "  --fd-step <r>             pas de forme dans [0,1]^3, deux modes (défaut 1e-2)\n"
+        << "  --gradient-method <mode> finite-difference (défaut NACA) ou adjoint (défaut libre)\n"
+        << "  --fd-step <r>             pas normalisé de forme, deux modes (défaut 1e-2)\n"
         << "  --max-evaluations <n>     budget dur de solves CFD (défaut 200)\n"
         << "  --max-iterations <n>      itérations L-BFGS (défaut 20)\n"
         << "  --max-line-search <n>     essais Armijo par direction (défaut 12)\n"
@@ -122,7 +130,13 @@ GradientMethod parse_gradient_method(std::string_view text) {
 
 CommandLine parse_command_line(int argc, char** argv) {
     CommandLine command_line;
+    std::optional<std::size_t> controls;
+    std::optional<double> amplitude;
+    bool explicit_method = false;
     command_line.flow.geometry_path = PDE_DEFAULT_NACA_GEO;
+#ifdef PDE_DEFAULT_GMSH_EXE
+    command_line.flow.gmsh_executable = PDE_DEFAULT_GMSH_EXE;
+#endif
     command_line.optimizer.maximum_iterations = 20U;
     command_line.optimizer.maximum_line_search_steps = 12U;
     command_line.optimizer.projected_gradient_tolerance = 1.0e-4;
@@ -146,6 +160,12 @@ CommandLine parse_command_line(int argc, char** argv) {
             if (command_line.flow.work_directory.empty()) {
                 throw std::invalid_argument("--work-directory ne peut pas être vide");
             }
+        } else if (option == "--threads") {
+            command_line.threads = parse_size(require_value(index, option), option);
+        } else if (option == "--free-form") {
+            controls = parse_size(require_value(index, option), option);
+        } else if (option == "--max-displacement") {
+            amplitude = parse_double(require_value(index, option), option);
         } else if (option == "--resolution") {
             command_line.flow.resolution_factor =
                 parse_double(require_value(index, option), option);
@@ -191,6 +211,7 @@ CommandLine parse_command_line(int argc, char** argv) {
             command_line.flow.stationary.lift_stability_tolerance = tolerance;
             command_line.flow.stationary.drag_stability_tolerance = tolerance;
         } else if (option == "--gradient-method") {
+            explicit_method = true;
             command_line.gradient_method = parse_gradient_method(require_value(index, option));
         } else if (option == "--fd-step") {
             command_line.finite_difference_step =
@@ -211,6 +232,15 @@ CommandLine parse_command_line(int argc, char** argv) {
             throw std::invalid_argument("option inconnue : " + std::string{option});
         }
     }
+    if (controls) {
+        command_line.flow.free_form = pde::app::FreeFormOptions{
+            command_line.initial_design, *controls, amplitude.value_or(0.03)};
+        if (!explicit_method) {
+            command_line.gradient_method = GradientMethod::Adjoint;
+        }
+    } else if (amplitude) {
+        throw std::invalid_argument("--max-displacement exige --free-form");
+    }
     command_line.flow.retain_primal_for_adjoint =
         command_line.gradient_method == GradientMethod::Adjoint;
     if (!command_line.help && command_line.flow.work_directory.empty()) {
@@ -223,8 +253,7 @@ pde::OptimizationObjective make_optimization_objective(pde::app::NacaFlowObjecti
                                                        std::span<const pde::VariableBounds> bounds,
                                                        const CommandLine& command_line) {
     pde::FiniteDifferenceObjectiveOptions difference_options;
-    difference_options.variables.assign(pde::app::naca_design_variable_count,
-                                        {command_line.finite_difference_step, 1.0});
+    difference_options.variables.assign(bounds.size(), {command_line.finite_difference_step, 1.0});
     if (command_line.gradient_method == GradientMethod::Adjoint) {
         return {flow_objective.as_scalar_objective(),
                 [&flow_objective, difference_options](std::span<const double> variables) {
@@ -237,7 +266,8 @@ pde::OptimizationObjective make_optimization_objective(pde::app::NacaFlowObjecti
 }
 
 void write_optimization_result(const std::filesystem::path& work_directory,
-                               const pde::OptimizationResult& result) {
+                               const pde::OptimizationResult& result,
+                               const std::optional<pde::app::FreeFormOptions>& free_form) {
     const std::filesystem::path history_path = work_directory / "optimization_history.csv";
     std::ofstream history(history_path);
     if (!history) {
@@ -254,6 +284,28 @@ void write_optimization_result(const std::filesystem::path& work_directory,
         throw std::runtime_error("écriture de optimization_history.csv impossible");
     }
 
+    if (free_form) {
+        std::ofstream output(work_directory / "result.csv");
+        output << "status,iterations,objective,controls_per_side,max_displacement,reference_m,"
+                  "reference_p,reference_t";
+        for (std::size_t i = 0U; i < result.variables.size(); ++i) {
+            output << ",control_" << i << "_norm,gradient_" << i << "_norm";
+        }
+        const auto& base = free_form->reference;
+        output << '\n'
+               << std::setprecision(17) << pde::app::optimization_status_name(result.status) << ','
+               << result.iteration_count << ',' << result.evaluation.value << ','
+               << free_form->controls_per_side << ',' << free_form->max_displacement << ','
+               << base.maximum_camber << ',' << base.camber_position << ',' << base.thickness_ratio;
+        for (std::size_t i = 0U; i < result.variables.size(); ++i) {
+            output << ',' << result.variables[i] << ',' << result.evaluation.gradient[i];
+        }
+        output << '\n' << std::flush;
+        if (!output) {
+            throw std::runtime_error("écriture de result.csv impossible");
+        }
+        return;
+    }
     const pde::app::NacaPhysicalDesign physical =
         pde::app::denormalize_naca_design(result.variables);
     const std::filesystem::path result_path = work_directory / "result.csv";
@@ -293,30 +345,38 @@ int main(int argc, char** argv) {
             throw std::invalid_argument("--fd-step doit être fini et strictement positif");
         }
 
-        const auto bounds = pde::app::normalized_naca_design_bounds();
-        const auto initial = pde::app::normalize_naca_design(command_line.initial_design);
+        pde::configure_parallel_execution(command_line.threads);
+        const auto bounds = command_line.flow.design_bounds();
+        const auto initial = command_line.flow.initial_variables(command_line.initial_design);
         pde::app::NacaFlowObjective flow_objective(command_line.flow);
         const auto objective = make_optimization_objective(flow_objective, bounds, command_line);
 
-        std::cout << "Optimisation NACA froide et déterministe dans "
-                  << flow_objective.work_directory() << '\n'
+        std::cout << (command_line.flow.free_form ? "Forme libre" : "NACA") << " — "
+                  << bounds.size() << " variables, " << pde::parallel_thread_count()
+                  << " threads. Calcul à froid dans " << flow_objective.work_directory() << '\n'
                   << "Méthode de gradient : "
                   << (command_line.gradient_method == GradientMethod::Adjoint ? "adjoint"
                                                                               : "finite-difference")
                   << std::endl;
-        const pde::OptimizationResult result =
-            pde::minimize_bounded_lbfgs(objective, initial, bounds, command_line.optimizer);
-        write_optimization_result(flow_objective.work_directory(), result);
-
-        const auto physical = pde::app::denormalize_naca_design(result.variables);
+        const pde::OptimizationResult result = pde::minimize_bounded_lbfgs(
+            objective, initial, bounds, command_line.optimizer,
+            [&](std::size_t iteration, std::span<const double> design, double value) {
+                flow_objective.record_accepted(iteration, design, value);
+            });
+        write_optimization_result(flow_objective.work_directory(), result,
+                                  command_line.flow.free_form);
         const auto evaluations = flow_objective.statistics();
         const bool converged = pde::app::optimization_status_is_converged(result.status);
         std::cout << (converged ? "Convergence obtenue : statut="
                                 : "Arrêt sans convergence : statut=")
                   << pde::app::optimization_status_name(result.status)
-                  << ", J=" << result.evaluation.value << ", m=" << physical.maximum_camber
-                  << ", p=" << physical.camber_position << ", t=" << physical.thickness_ratio
-                  << ", solves CFD=" << evaluations.attempted_evaluation_count
+                  << ", J=" << result.evaluation.value;
+        if (!command_line.flow.free_form) {
+            const auto physical = pde::app::denormalize_naca_design(result.variables);
+            std::cout << ", m=" << physical.maximum_camber << ", p=" << physical.camber_position
+                      << ", t=" << physical.thickness_ratio;
+        }
+        std::cout << ", solves CFD=" << evaluations.attempted_evaluation_count
                   << ", résultats=" << flow_objective.work_directory() << '\n';
         return pde::app::optimization_exit_code(result.status);
     } catch (const pde::app::EvaluationBudgetExceeded& error) {

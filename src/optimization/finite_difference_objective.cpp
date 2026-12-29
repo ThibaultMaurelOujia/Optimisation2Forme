@@ -29,6 +29,12 @@ void validate_scalar_result(const ObjectiveValue& result) {
 
 enum class DifferenceStencil { Centered, Forward, Backward };
 
+// MSVC 19.35 ne compile pas le type local utilisé dans le retour de la lambda.
+struct ScalarSample {
+    double offset{0.0};
+    double value{0.0};
+};
+
 std::vector<std::uint64_t> cache_key(std::span<const double> variables) {
     std::vector<std::uint64_t> key;
     key.reserve(variables.size());
@@ -96,10 +102,6 @@ struct FiniteDifferenceObjective::Implementation {
                                                            const ObjectiveValue& base,
                                                            std::size_t variable_index, double step,
                                                            DifferenceStencil stencil) {
-        struct ScalarSample {
-            double offset{0.0};
-            double value{0.0};
-        };
         const double variable = variables[variable_index];
         const auto sample_at = [&](double requested_offset) -> std::optional<ScalarSample> {
             std::vector<double> point(variables.begin(), variables.end());

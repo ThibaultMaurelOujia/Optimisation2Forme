@@ -12,14 +12,19 @@ Navier–Stokes/LES prêt pour des calculs d'ingénierie.
 
 - compilations C++20 avec avertissements stricts. Les 25 suites CTest ont été
   exécutées avec Gmsh en Debug, Release et sous ASan/UBSan ;
-- l'optimiseur utilise le répertoire temporaire du système. La compilation
-  sous Linux est la voie recommandée sur Windows via WSL2. Voir
-  [le guide Windows](docs/WINDOWS.md) ;
+- compilation commune CMake du solveur 2D. Sous Windows x64, Visual Studio
+  2022, OpenMP LLVM, SFML 3.0.2 et Gmsh 4.13.1 ont permis d'exécuter avec
+  succès les 27 tests en Debug et Release. Le rendu couplé est vérifié sur
+  un NACA 0012 fixe à incidence nulle. Voir le [guide Windows](docs/WINDOWS.md).
+- [forme libre](docs/SHAPE_OPTIMIZATION.md#déformation-libre) en 6 à 48
+  variables autour d'une référence NACA. Un premier gradient à 20 variables
+  a été calculé sur le NACA 0012 à Mach 0,3 et incidence nulle. Le calcul
+  a été interrompu pendant le premier essai. Aucun optimum libre validé.
 - parallélisme partagé OpenMP activé par défaut : gradients/reconstruction,
   flux CFD, accumulation conservative, CFL, diagnostics, étages SSP-RK2 et
   produit matrice-vecteur CSR FEM sont parallélisés sans modifier le schéma.
   CTest force les oracles ordinaires à un thread et un test dédié exige une
-  identité bit à bit entre un, quatre et six threads ;
+  identité bit à bit entre un, quatre, six et huit threads ;
 - maillages non structurés 2D triangles/quadrilatères, stockage compact
   SoA/CSR, faces orientées et détection non-manifold ;
 - import Gmsh MSH 2.2 et 4.1 ASCII pour éléments linéaires ;

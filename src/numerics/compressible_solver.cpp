@@ -329,7 +329,8 @@ RunStatistics CompressibleSolver::run(const TimeIntegrationOptions& options,
 
 StationaryRunResult CompressibleSolver::run_until_stationary(
     const StationaryConvergenceOptions& options, const AerodynamicReference& reference,
-    std::span<const std::int32_t> boundary_tags, const StepObserver& observer) {
+    std::span<const std::int32_t> boundary_tags, const StepObserver& observer,
+    const StationarySampleObserver& on_sample) {
     options.validate();
     clock_.validate();
     reference.validate(gas_);
@@ -352,7 +353,13 @@ StationaryRunResult CompressibleSolver::run_until_stationary(
             pde::compute_dimensionless_residual_norms(mesh_, residual_, gas_, reference);
         const AerodynamicLoads loads =
             spatial_operator_.compute_aerodynamic_loads(solution_, reference, boundary_tags);
-        return monitor.add_sample({clock_.accepted_step_count, clock_.time, residuals, loads});
+        const StationaryHistorySample sample{clock_.accepted_step_count, clock_.time, residuals,
+                                             loads};
+        const bool converged = monitor.add_sample(sample);
+        if (on_sample) {
+            on_sample(sample);
+        }
+        return converged;
     };
     static_cast<void>(sample_current_state());
     std::uint64_t last_sample_step = clock_.accepted_step_count;

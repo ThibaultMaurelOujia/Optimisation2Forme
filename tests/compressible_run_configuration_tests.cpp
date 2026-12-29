@@ -60,7 +60,7 @@ void test_v2_round_trip_preserves_reference_length() {
 }
 
 void test_v1_and_invalid_reference_are_rejected() {
-    constexpr std::string_view legacy_manifest =
+    static constexpr std::string_view legacy_manifest =
         "pde-compressible-run-configuration-v1\n"
         "equations=compressible-navier-stokes-2d\n";
     require_throws<std::runtime_error>(

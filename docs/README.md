@@ -18,8 +18,8 @@ indiqués dans `README_IA.md`.
 
 ## Documentation locale
 
-Le [guide Windows/WSL2](WINDOWS.md) décrit le build et le lancement de
-l'optimisation NACA sur une machine Windows.
+Le [guide Windows](WINDOWS.md) décrit la compilation CMake commune avec Visual Studio,
+les tests avec Gmsh et la variante WSL2.
 
 | Composant | Carte humaine | Consignes de reprise |
 |---|---|---|

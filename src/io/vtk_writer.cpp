@@ -1,6 +1,10 @@
 #include "pde/io/vtk_writer.hpp"
 
+#if defined(_WIN32)
+#include "windows_temporary_file.hpp"
+#else
 #include <unistd.h>
+#endif
 
 #include <array>
 #include <cerrno>
@@ -25,6 +29,7 @@ struct PreparedCellFields {
     std::vector<double> pressure_coefficient;
 };
 
+#if !defined(_WIN32)
 std::filesystem::path create_unique_temporary_file(const std::filesystem::path& target) {
     const std::filesystem::path template_path =
         target.parent_path() / ("." + target.filename().string() + ".partial.XXXXXX");
@@ -49,6 +54,7 @@ std::filesystem::path create_unique_temporary_file(const std::filesystem::path& 
     }
     return temporary;
 }
+#endif
 
 void validate_diagnostic(std::span<const double> values, std::size_t cell_count,
                          std::string_view name) {
@@ -108,8 +114,14 @@ void write_unstructured_grid(std::ofstream& output, const Mesh2d& mesh, std::str
 
 template <typename WriteContents>
 void write_atomic_text_file(const std::filesystem::path& path, WriteContents&& write_contents) {
+#if defined(_WIN32)
+    windows_io::TemporaryFile file(path, true);
+    const auto& temporary = file.path();
+    {
+#else
     const std::filesystem::path temporary = create_unique_temporary_file(path);
     try {
+#endif
         std::ofstream output(temporary, std::ios::out | std::ios::trunc);
         if (!output) {
             throw std::runtime_error("impossible d'ouvrir la sortie VTK temporaire : " +
@@ -127,6 +139,9 @@ void write_atomic_text_file(const std::filesystem::path& path, WriteContents&& w
                                      temporary.string());
         }
 
+#if defined(_WIN32)
+        file.install(path);
+#else
         std::error_code rename_error;
         std::filesystem::rename(temporary, path, rename_error);
         if (rename_error) {
@@ -137,6 +152,7 @@ void write_atomic_text_file(const std::filesystem::path& path, WriteContents&& w
         std::error_code removal_error;
         std::filesystem::remove(temporary, removal_error);
         throw;
+#endif
     }
 }
 

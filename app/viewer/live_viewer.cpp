@@ -571,6 +571,7 @@ void LiveViewer::draw_frame() {
     window_.draw(velocity_vector_outlines_);
     window_.draw(velocity_vectors_);
     window_.display();
+    ++displayed_frames_;
 }
 
 void LiveViewer::update(std::size_t step, double time,

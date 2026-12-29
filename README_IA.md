@@ -95,7 +95,7 @@ doit distinguer : implémenté, testé, validé quantitativement et encore futur
 - `src/io/` : import Gmsh, export VTK et enveloppe binaire autonome des
   checkpoints ;
 - `app/` : orchestration CLI, jamais de formule numérique cachée ;
-- `app/pde_fsi.cpp` : restauration CFD, pression de référence, transfert,
+- `app/flow/pde_fsi.cpp` : restauration CFD, pression de référence, transfert,
   contraintes `Clamp`, résolution FEM et VTK du couplage statique à sens unique ;
 - `app/static_fsi.*` : problème structurel préparé partagé par `pde_fsi` et la
   vue couplée ; il met en cache matrice contrainte, interface et dernier état CG ;

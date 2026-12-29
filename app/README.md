@@ -29,8 +29,9 @@ supérieur, ou davantage de pas au même temps. On peut donc relancer un état
 ancien sans perdre le point le plus avancé. Les deux écritures sont atomiques et
 un record corrompu ou incompatible est refusé plutôt qu'écrasé.
 
-Le visualiseur SFML est compilé quand SFML 3 est disponible et activé
-uniquement avec `--live`. Il dessine directement les cellules non structurées,
+Le visualiseur nécessite SFML 3 dans la configuration par défaut.
+L'option `--live` ouvre la fenêtre. À la fin du calcul, le solveur indique le
+nombre d'images affichées. Il dessine directement les cellules non structurées,
 applique une échelle explicite propre à chaque diagnostic, trace le contour du
 domaine et superpose un échantillon de vecteurs de vitesse.
 
@@ -99,8 +100,8 @@ quasi-statique n'est ni une dynamique structurelle ni une FSI bidirectionnelle.
 `pde_app_support` expose le runner employé par les évaluations de forme.
 Il reçoit des paramètres typés — cambrure maximale, position de cambrure,
 épaisseur relative, angle géométrique et facteur de résolution — puis lance
-Gmsh avec un tableau d'arguments et `posix_spawn`, sans interpréteur de
-commandes. Les bornes restent celles déclarées par la géométrie `.geo`.
+Gmsh sans interpréteur de commandes, avec `posix_spawn` sous Unix et
+`CreateProcessW` sous Windows. Les bornes restent celles de la géométrie `.geo`.
 
 Chaque appel exige un chemin de sortie nouveau et explicite. Il impose une
 sortie ASCII MSH 4.1 déterministe à un thread, vérifie le code retour du
@@ -116,6 +117,13 @@ fichier, mais que le maillage importé est invalide ou non quadrangulaire : ce
 candidat seulement peut être déclaré infaisable.
 
 # Exécutable `pde_optimize_naca`
+
+Le [mode libre](../docs/SHAPE_OPTIMIZATION.md#déformation-libre) construit
+un seul multibloc de référence. `free_form_profile` calcule les déplacements
+et reconstruit les métriques du maillage. `free_form_output` écrit des fichiers
+MSH et CSV neufs. L'observateur CFD reçoit les échantillons calculés par le
+moniteur stationnaire. L'observateur L-BFGS fournit uniquement les points
+acceptés à l'interface de suivi.
 
 Cette commande lance l'optimisation Navier–Stokes compressible de la famille
 multibloc avec le gradient par différences finies totales.
@@ -319,3 +327,14 @@ Les minima de qualité et maxima de défaut affichent l'identifiant de cellule
 ou de face, les nœuds concernés, les cellules adjacentes et les coordonnées du
 centre. Ils peuvent ainsi être retrouvés directement dans Gmsh ou ParaView au
 lieu d'être seulement signalés par une valeur globale.
+
+## Organisation des exécutables
+
+- `flow/` contient les entrées CFD 2D et couplage statique, ainsi que la configuration.
+- `optimization/` rassemble le profil libre, Gmsh, l’adjoint et la CLI NACA.
+- `viewer/` contient l’affichage SFML et son échantillonnage.
+- `utilities/` fournit la qualité de maillage et le transfert de checkpoints.
+- `common/` partage l’analyse des arguments et la validation des chemins.
+
+Les API réutilisables restent dans `include/pde/` et les calculs dans `src/`.
+Les exécutables gardent leurs noms et leurs chemins de sortie.

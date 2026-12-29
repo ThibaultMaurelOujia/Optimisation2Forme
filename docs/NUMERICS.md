@@ -504,7 +504,10 @@ est mémorisée puis propagée après la région ; elle ne traverse jamais le
 runtime parallèle.
 
 Les gradients P2 des quatre variables conservatives sont évalués dans une seule
-région parallèle plutôt que quatre régions successives. Avec Vreman, le calcul
+région parallèle. Avec MSVC, chaque thread traite les quatre composantes
+d'une même cellule avant de passer à la suivante. Cet ordonnancement évite
+la directive `collapse(2)` indisponible sur le compilateur testé et préserve
+l'ordre des sommes sur les voisins. Avec Vreman, le calcul
 du pas stable prépare déjà reconstruction et viscosité SGS ; le premier résidu
 SSP-RK2 du même état consomme ces tableaux sans les recalculer. Cette
 réutilisation est refusée si l'état transmis n'est pas exactement celui qui a
@@ -520,7 +523,7 @@ paralléliser aussi les réductions et mises à jour a augmenté le temps mesur�
 Le nombre de threads relève de l'exécution, pas de la configuration physique
 d'un checkpoint. À maillage et configuration identiques, le test OpenMP actif
 exige une solution bit à bit identique après trois pas Navier–Stokes/Vreman à
-un, quatre et six threads. Les autres suites CTest fixent un thread et restent
+un, quatre, six et huit threads. Les autres suites CTest fixent un thread et restent
 les oracles de validation numérique.
 
 ## Temps
@@ -545,7 +548,7 @@ fin d'un pas accepté : ni les tableaux d'étage, ni le résidu ne sont des éta
 persistants. Avec le même maillage, la même configuration, le même binaire et
 le même choix de threads, une reprise capturée au milieu d'un calcul reproduit
 bit à bit la continuation non interrompue. Le cas de reproductibilité OpenMP
-couvre en plus l'identité bit à bit entre un, quatre et six threads pour sa
+couvre en plus l'identité bit à bit entre un, quatre, six et huit threads pour sa
 trajectoire fixée.
 
 Arrêter volontairement un premier segment à un temps arbitraire peut tronquer
@@ -733,3 +736,13 @@ n'est appliqué.
 - Couette, Poiseuille et conduction pure ;
 - couche limite laminaire et NACA avec forces intégrées ;
 - indépendance au sens des diagonales et à la non-orthogonalité du maillage.
+
+## Variables libres sur la paroi
+
+Les [contrôles de forme libre](SHAPE_OPTIMIZATION.md#déformation-libre)
+paramètrent le déplacement normal de la paroi de référence avec des
+B-splines cubiques locales. Les perturbations du lagrangien conservent
+l'ordre des inconnues. Chaque géométrie reconstruit ses centres, normales,
+aires et moments avant le calcul du résidu à état conservatif figé. La
+valeur CFD évaluée pendant Armijo repart d'un champ uniforme. Les critères
+stationnaires et l'objectif aérodynamique sont communs aux deux modes.

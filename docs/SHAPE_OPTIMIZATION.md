@@ -6,6 +6,92 @@ Le prototype historique a établi la chaîne conceptuelle état direct, adjoint,
 gradient de forme, modification NACA et remaillage. L'objectif
 `J = -CL + beta CD` et les paramètres de cambrure restent des cas d'usage.
 
+## Profil droit de référence
+
+Au commit `438f5cd`, le point de départ est un NACA 0012 symétrique,
+corde horizontale et courant à 0°, à Mach 0,3. Dans la version actuelle,
+utiliser les arguments suivants avec `pde_optimize_naca` pour retrouver ces
+conditions initiales. Le nom du fichier de géométrie désigne une famille
+paramétrable. La cambrure nulle sélectionne le profil 0012.
+
+```text
+--geometry meshes/naca2412_multiblock.geo
+--initial-m 0 --initial-p 0.4 --initial-t 0.12
+--angle-of-attack 0 --mach 0.3 --viscosity 1.8e-5
+```
+
+Le pilote fixe l'angle géométrique à 0°. L'option `--angle-of-attack 0`
+remplace l'incidence du courant de 2,5° choisie par défaut. Pour générer
+la géométrie directement avec Gmsh, imposer également `-setnumber angle_degrees 0`
+et `-setnumber maximum_camber 0`. Le fichier `naca2412_high_angle_multiblock.geo`
+est réservé aux essais à forte incidence. L'objectif et les variables libres
+de la version actuelle diffèrent de ceux du prototype.
+
+## Déformation libre
+
+`pde_optimize_naca --free-form N` construit une référence Gmsh une seule
+fois avec `--initial-m`, `--initial-p` et `--initial-t`. Ces paramètres
+décrivent uniquement le point de départ. Le vecteur de travail comporte
+`2N` coefficients indépendants normalisés entre 0 et 1. La première moitié
+agit sur l'extrados et la seconde sur l'intrados, du nez vers la fuite.
+La valeur 0,5 reproduit exactement le maillage initial.
+
+Chaque coefficient u correspond à une amplitude signée `(2u − 1) a c`,
+avec a fixé par `--max-displacement` et c la corde. Une valeur supérieure
+à 0,5 déplace la paroi vers le fluide. Des B-splines cubiques locales combinent
+ces amplitudes le long de la corde. Les nœuds de spline suivent les quantiles
+des stations de paroi. Deux coefficients supplémentaires fixés à zéro à
+chaque extrémité imposent un déplacement et une pente nuls.
+
+La direction normale est calculée sur la paroi de référence. Le déplacement
+est prolongé dans le fluide par interpolation verticale depuis le même côté,
+avec une extinction quintique à 0,4 corde. Les coordonnées sont toujours
+reconstruites depuis la référence. Les moyennes conservatives et le champ
+initial ne sont jamais repris du candidat précédent.
+
+Le profil doit conserver une corde horizontale, un bord de fuite fini et
+deux côtés ordonnés en x. L'épaisseur totale doit rester au moins égale à 50 %
+de celle du départ à chaque abscisse. Un retournement, une cellule non convexe
+ou une violation des seuils de qualité rend l'essai infaisable. Les indices,
+les groupes de frontière, le nez et la fermeture du sillage restent fixes.
+Cette méthode ne couvre ni les changements de topologie ni un départ sur cercle.
+
+### Reproduire le cas à vingt variables
+
+```sh
+python3 tools/run_free_form.py --controls 10 --threads 8 --iterations 20
+```
+
+Le lanceur crée un dossier temporaire unique et imprime son chemin.
+La commande suivante permet de revoir un dossier de calcul.
+
+```sh
+python3 tools/view_free_form.py /chemin/vers/run
+```
+
+- `reference.msh` conserve le multibloc Gmsh initial.
+- `evaluations.csv` associe les coefficients normalisés, le profil de référence,
+  les qualités de maille et les forces à chaque essai. `feasible` indique que
+  la valeur peut être évaluée. Seul `accepted.csv` identifie la référence
+  (itération 0) et les points retenus après Armijo.
+- `evaluation_XXXXXX_contour.csv` contient le contour réel du maillage dans
+  l'ordre nez, extrados, bord de fuite, intrados, nez. Le fichier `.msh`
+  associé est en MSH 2.2 ASCII avec les groupes de frontière du solveur.
+  Une forme rejetée avant reconstruction peut ne pas avoir de fichier.
+- `progress.csv` expose les échantillons de résidu et de forces dès leur mesure.
+  `adjoint.csv` compte les perturbations géométriques effectuées en mémoire.
+  Vingt contrôles intérieurs utilisent quarante perturbations sur champ figé,
+  sans intégration temporelle supplémentaire pour chaque dérivée partielle.
+- `result.csv` et `optimization_history.csv` sont écrits à la fin normale.
+  Les colonnes `control_i_norm` et `gradient_i_norm` utilisent les coordonnées
+  normalisées, avec une numérotation depuis zéro. Une interruption peut
+  laisser seulement les journaux intermédiaires.
+
+La qualité d'une direction proposée par l'adjoint doit être vérifiée par
+différences finies indépendantes. Les changements de branche du limiteur,
+la résolution et la non-stationnarité peuvent affecter sa précision.
+L'obtention d'une direction ou d'un pas accepté n'établit pas l'optimalité.
+
 ## Défauts qui ne sont pas repris
 
 - perturbation absolue unique pour toutes les variables ;

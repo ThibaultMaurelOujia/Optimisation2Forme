@@ -16,7 +16,15 @@ utilisables sans cette dépendance en configurant
 - projet : https://www.sfml-dev.org/
 
 Le code SFML n'est ni copié ni modifié dans ce dépôt. Il est lié comme
-dépendance système optionnelle.
+dépendance externe et peut être installé localement sous `build/tools`.
+
+## OpenMP
+
+OpenMP parallélise les boucles CFD et le produit matrice-vecteur FEM.
+Sous Windows, le projet utilise le [mode OpenMP LLVM de MSVC](https://learn.microsoft.com/en-us/cpp/build/reference/openmp-enable-openmp-2-0-support?view=msvc-170).
+La DLL de développement provient de l'installation Visual Studio et sert
+à l'exécution locale. Elle est exclue des fichiers versionnés et des livrables.
+Sous macOS avec AppleClang, fournir `libomp`, par exemple via Homebrew.
 
 ## Gmsh — génération de maillage
 
@@ -24,7 +32,7 @@ Les sources sous `meshes/` sont interprétées par l'exécutable externe Gmsh.
 Gmsh n'est pas lié à `pde_core`; le solveur lit uniquement les fichiers MSH
 ASCII produits.
 
-- version testée : 4.15.2-git ;
+- versions testées : 4.15.2-git et 4.13.1 (Windows x64) ;
 - usage : génération et contrôle des maillages de vérification ;
 - licence : GNU GPL v2 ou ultérieure, avec options de licence commerciale ;
 - projet : https://gmsh.info/

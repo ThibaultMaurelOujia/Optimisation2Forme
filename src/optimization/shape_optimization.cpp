@@ -359,7 +359,8 @@ void BoundedLbfgsOptions::validate() const {
 OptimizationResult minimize_bounded_lbfgs(const OptimizationObjective& objective,
                                           std::span<const double> initial_variables,
                                           std::span<const VariableBounds> bounds,
-                                          const BoundedLbfgsOptions& options) {
+                                          const BoundedLbfgsOptions& options,
+                                          const AcceptedDesignObserver& on_accept) {
     if (!objective) {
         throw std::invalid_argument("objectif d'optimisation vide");
     }
@@ -375,6 +376,9 @@ OptimizationResult minimize_bounded_lbfgs(const OptimizationObjective& objective
     if (!result.evaluation.is_feasible()) {
         ++result.infeasible_evaluation_count;
         throw std::runtime_error("point initial infaisable pour l'objectif d'optimisation");
+    }
+    if (on_accept) {
+        on_accept(0U, result.variables, result.evaluation.value);
     }
     std::vector<LbfgsPair> lbfgs_history;
     FreeVariableMask previous_free_variables;
@@ -466,6 +470,9 @@ OptimizationResult minimize_bounded_lbfgs(const OptimizationObjective& objective
         result.evaluation = std::move(accepted.evaluation);
         result.history.back().accepted_step = accepted.step;
         result.iteration_count = iteration + 1U;
+        if (on_accept) {
+            on_accept(result.iteration_count, result.variables, result.evaluation.value);
+        }
         previous_free_variables = accepted_free_variables;
         has_previous_free_variables = true;
 

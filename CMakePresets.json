@@ -2,55 +2,71 @@
   "version": 6,
   "configurePresets": [
     {
-      "name": "debug",
-      "displayName": "Debug",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/debug",
+      "name": "native",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "BUILD_TESTING": "ON"
+        "BUILD_TESTING": "ON",
+        "PDE_ENABLE_OPENMP": "ON",
+        "PDE_ENABLE_LIVE_VIEWER": "ON",
+        "PDE_FETCH_MISSING_TOOLS": "ON"
       }
+    },
+    {
+      "name": "debug",
+      "inherits": "native",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
       "name": "release",
-      "displayName": "Release",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/release",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "BUILD_TESTING": "ON"
-      }
+      "inherits": "native",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
       "name": "sanitizers",
-      "displayName": "ASan + UBSan",
       "inherits": "debug",
-      "binaryDir": "${sourceDir}/build/sanitizers",
-      "cacheVariables": {
-        "PDE_ENABLE_SANITIZERS": "ON"
-      }
+      "cacheVariables": { "PDE_ENABLE_SANITIZERS": "ON" }
     }
   ],
   "buildPresets": [
-    { "name": "debug", "configurePreset": "debug" },
-    { "name": "release", "configurePreset": "release" },
-    { "name": "sanitizers", "configurePreset": "sanitizers" }
+    { "name": "debug", "configurePreset": "debug", "configuration": "Debug", "jobs": 4 },
+    { "name": "release", "configurePreset": "release", "configuration": "Release", "jobs": 4 },
+    { "name": "sanitizers", "configurePreset": "sanitizers", "configuration": "Debug" }
   ],
   "testPresets": [
     {
       "name": "debug",
       "configurePreset": "debug",
+      "configuration": "Debug",
       "output": { "outputOnFailure": true }
     },
     {
       "name": "release",
       "configurePreset": "release",
+      "configuration": "Release",
       "output": { "outputOnFailure": true }
     },
     {
       "name": "sanitizers",
       "configurePreset": "sanitizers",
+      "configuration": "Debug",
       "output": { "outputOnFailure": true }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "release",
+      "steps": [
+        { "type": "configure", "name": "release" },
+        { "type": "build", "name": "release" }
+      ]
+    },
+    {
+      "name": "debug",
+      "steps": [
+        { "type": "configure", "name": "debug" },
+        { "type": "build", "name": "debug" }
+      ]
     }
   ]
 }

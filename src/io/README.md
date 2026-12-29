@@ -42,6 +42,11 @@ sur la cible. Deux écrivains ne partagent donc jamais le même temporaire et un
 ancien fichier `.partial` préexistant n'est ni ouvert, ni supprimé. En cas
 d'échec, seul le temporaire créé par l'appel courant est nettoyé.
 
+Sous Windows, `windows_temporary_file.hpp` réserve un nom dans le répertoire
+cible avec `CREATE_NEW`, synchronise le contenu avec `FlushFileBuffers` et
+installe le fichier avec `MoveFileExW`. Le verrou du record emploie
+`LockFileEx`. Le format binaire reste identique.
+
 Le checkpoint record réemploie exactement cette enveloppe. Un verrou adjacent
 `.record.lock` sérialise les écrivains, y compris entre processus. Sous ce
 verrou, le record existant est relu et entièrement validé ; il est remplacé

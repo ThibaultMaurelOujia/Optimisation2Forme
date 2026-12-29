@@ -1,9 +1,13 @@
 #include "pde/io/checkpoint.hpp"
 
+#if defined(_WIN32)
+#include "windows_temporary_file.hpp"
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -491,6 +495,58 @@ ByteBuffer read_file(const std::filesystem::path& path) {
     return bytes;
 }
 
+#if defined(_WIN32)
+void write_file_atomic(const std::filesystem::path& path, std::span<const std::uint8_t> bytes) {
+    if (path.empty() || path.filename().empty()) {
+        throw std::invalid_argument("chemin de checkpoint vide");
+    }
+    windows_io::TemporaryFile temporary(path);
+    temporary.write_all(bytes);
+    temporary.install(path);
+}
+
+class CheckpointRecordLock {
+   public:
+    explicit CheckpointRecordLock(const std::filesystem::path& target) {
+        if (target.empty() || target.filename().empty()) {
+            throw std::invalid_argument("chemin de checkpoint record vide");
+        }
+        auto lock_path = target;
+        lock_path += L".record.lock";
+        handle_ = CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                              FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (handle_ == INVALID_HANDLE_VALUE) {
+            windows_io::fail("ouverture du verrou du checkpoint record");
+        }
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!GetFileInformationByHandle(handle_, &info) ||
+            (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            CloseHandle(handle_);
+            throw std::runtime_error("verrou du checkpoint record non régulier");
+        }
+        // Sur un handle synchrone, l'absence de LOCKFILE_FAIL_IMMEDIATELY
+        // fait attendre les autres écrivains, y compris entre processus.
+        if (!LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &range_)) {
+            const DWORD error = GetLastError();
+            CloseHandle(handle_);
+            windows_io::fail("verrouillage du checkpoint record", error);
+        }
+    }
+
+    CheckpointRecordLock(const CheckpointRecordLock&) = delete;
+    CheckpointRecordLock& operator=(const CheckpointRecordLock&) = delete;
+
+    ~CheckpointRecordLock() {
+        UnlockFileEx(handle_, 0, 1, 0, &range_);
+        CloseHandle(handle_);
+    }
+
+   private:
+    HANDLE handle_{INVALID_HANDLE_VALUE};
+    OVERLAPPED range_{};
+};
+#else
 std::string operating_system_error(int error_number) {
     return std::error_code(error_number, std::generic_category()).message();
 }
@@ -625,6 +681,7 @@ class CheckpointRecordLock {
     std::filesystem::path lock_path_;
     int descriptor_{-1};
 };
+#endif
 
 ByteBuffer serialize_compressible_checkpoint(const Mesh2d& mesh,
                                              const Field<compressible_component_count>& solution,

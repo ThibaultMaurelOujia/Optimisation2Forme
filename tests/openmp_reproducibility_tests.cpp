@@ -14,6 +14,10 @@
 #include "pde/numerics/subgrid_scale.hpp"
 #include "pde/physics/compressible_flow.hpp"
 
+#if PDE_HAS_OPENMP
+#include <omp.h>
+#endif
+
 namespace {
 
 void require(bool condition, const std::string& message) {
@@ -53,6 +57,16 @@ pde::Field<pde::compressible_component_count> advance_with_threads(
     const pde::Field<pde::compressible_component_count>& initial_solution,
     std::size_t thread_count) {
     pde::configure_parallel_execution(thread_count);
+#if PDE_HAS_OPENMP
+    int observed = 0;
+#pragma omp parallel
+    {
+#pragma omp single
+        observed = omp_get_num_threads();
+    }
+    require(static_cast<std::size_t>(observed) == thread_count,
+            "le nombre de threads actifs ne correspond pas à la demande");
+#endif
     const pde::PrimitiveState reference{1.0, 32.0, -3.0, 101325.0};
     const pde::SubgridScaleProperties vreman{pde::SubgridScaleModel::Vreman, 0.07, 0.7};
     pde::CompressibleFiniteVolumeOperator spatial_operator(
@@ -89,17 +103,14 @@ int main() {
             std::cout << "OpenMP absent : oracle séquentiel seul vérifié\n";
             return 0;
         }
-        const auto parallel = advance_with_threads(mesh, gas, initial_solution, 4U);
-        require(pde::parallel_thread_count() == 4U,
-                "le runtime OpenMP n'applique pas le nombre de threads demandé");
-        require_bitwise_equal(parallel, sequential);
-
-        const auto performance_core_parallel =
-            advance_with_threads(mesh, gas, initial_solution, 6U);
-        require(pde::parallel_thread_count() == 6U, "le runtime OpenMP n'applique pas six threads");
-        require_bitwise_equal(performance_core_parallel, sequential);
-        std::cout
-            << "Reproductibilité OpenMP : solution bit-à-bit identique pour 1, 4 et 6 threads\n";
+        for (const auto count : {4U, 6U, 8U}) {
+            const auto parallel = advance_with_threads(mesh, gas, initial_solution, count);
+            require(pde::parallel_thread_count() == count,
+                    "le runtime OpenMP n'applique pas le nombre de threads demandé");
+            require_bitwise_equal(parallel, sequential);
+        }
+        pde::configure_parallel_execution(1U);
+        std::cout << "OpenMP : solution identique bit à bit pour 1, 4, 6 et 8 threads actifs\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Échec de reproductibilité OpenMP : " << error.what() << '\n';
