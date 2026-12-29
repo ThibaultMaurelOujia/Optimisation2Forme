@@ -746,3 +746,11 @@ l'ordre des inconnues. Chaque géométrie reconstruit ses centres, normales,
 aires et moments avant le calcul du résidu à état conservatif figé. La
 valeur CFD évaluée pendant Armijo repart d'un champ uniforme. Les critères
 stationnaires et l'objectif aérodynamique sont communs aux deux modes.
+
+## Branche de calcul en volume
+
+[CFD 3D](VOLUME_FLUX.md) et [FEM 3D](ELASTICITY3D.md) détaillent le schéma
+SSP-RK2 à cinq variables et la mécanique à trois déplacements. Une couche
+CFD utilise deux symétries en z. Une couche FEM par défaut impose les
+déformations planes. Les hypothèses, espaces, conditions au bord et pas
+de temps peuvent différer du chemin plan historique.

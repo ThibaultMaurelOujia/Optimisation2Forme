@@ -8,6 +8,13 @@ Le dépôt contient un socle exécutable, vérifié sur ses contrats locaux. Il 
 constitue pas encore un solveur généraliste qualifié ni un solveur
 Navier–Stokes/LES prêt pour des calculs d'ingénierie.
 
+## Extension volumique en cours de qualification
+
+Les exécutables [CFD et FEM 3D](docs/VOLUME.md) et leurs contrôles ont été
+compilés en Debug et Release sous MSVC. Les suites numériques en volume
+restent à lancer. Les mesures historiques ci-dessous portent sur les
+solveurs plans et sur le projet acoustique indépendant.
+
 ## Capacités vérifiées
 
 - compilations C++20 avec avertissements stricts. Les 25 suites CTest ont été

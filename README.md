@@ -11,6 +11,14 @@ côte à côte après clonage, utiliser `git worktree add --detach ../Optimisati
 
 [Organisation des applications](app/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Documentation](docs/README.md)
 
+## CFD et mécanique en volume
+
+Les nouvelles applications [pde_flow3d et pde_elasticity3d](docs/VOLUME.md)
+emploient le même maillage extrudé. Le mode plan utilise une couche par défaut.
+[Conditions et options CFD](docs/VOLUME.md#options-de-pde_flow3d) ·
+[Conditions et options FEM](docs/ELASTICITY3D.md). Les solveurs 2D précédents
+restent disponibles. La validation numérique en volume reste à exécuter.
+
 ## Démarrage rapide
 
 - [Compiler sur Windows, macOS ou Linux](#compiler-et-tester).

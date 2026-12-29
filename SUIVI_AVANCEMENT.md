@@ -56,3 +56,10 @@ Séparation des modules CMake et des points d’entrée par usage. Le premier
 instantané conserve le portage Windows, OpenMP, SFML et le mode de forme libre
 présents localement. Les 27 tests Debug ont réussi **avant** le déplacement
 des fichiers. La suite numérique attend un lancement explicite.
+
+## CFD et élasticité en volume
+
+Ajout du maillage partagé, des flux à cinq variables, de la marche SSP-RK2,
+des éléments prisme et hexaèdre, des applications et des tests associés.
+Compilations Windows x64 Debug et Release réussies. Les tests de calcul
+et les campagnes de comparaison sont différés à la demande utilisateur.

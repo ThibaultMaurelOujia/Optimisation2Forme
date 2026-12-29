@@ -330,6 +330,8 @@ lieu d'être seulement signalés par une valeur globale.
 
 ## Organisation des exécutables
 
+- `volume/` propose les [solveurs extrudés](../docs/VOLUME.md).
+
 - `flow/` contient les entrées CFD 2D et couplage statique, ainsi que la configuration.
 - `optimization/` rassemble le profil libre, Gmsh, l’adjoint et la CLI NACA.
 - `viewer/` contient l’affichage SFML et son échantillonnage.

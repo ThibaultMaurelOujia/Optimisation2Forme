@@ -4,6 +4,10 @@ Ce dossier sépare ce qui existe, la manière dont cela fonctionne et ce qui est
 prévu. En cas de reprise sans contexte, lire d'abord les documents racine
 indiqués dans `README_IA.md`.
 
+## Volumes extrudés
+
+[Guide](VOLUME.md) · [Flux compressibles](VOLUME_FLUX.md) · [Solide](ELASTICITY3D.md)
+
 ## Sources normatives
 
 1. [`NUMERICS.md`](NUMERICS.md) définit les équations, schémas et conditions
