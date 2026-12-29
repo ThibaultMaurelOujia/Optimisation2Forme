@@ -67,8 +67,11 @@ Le solveur `pde_flow3d` à nombre de pas fixé conserve son limiteur strict.
 
 Chaque essai repart du champ amont uniforme. Le suivi vérifie le résidu et
 la stabilité des efforts à intervalles réguliers. Sur GPU, ces mesures
-entraînent une copie du champ vers le CPU. L'adjoint CPU réutilise le dernier
-état convergé et les flux de la couche. Les [commandes de lancement et
+entraînent une copie du champ vers le CPU. L'adjoint réutilise le dernier
+état convergé et les flux de la couche. La résolution linéaire sur CPU
+est le choix par défaut. Ajouter `--adjoint-backend cuda` pour activer le QR
+sur la carte avec `--backend cuda --gradient-method adjoint`.
+Les [commandes de lancement et
 les résultats](SHAPE_OPTIMIZATION.md#choisir-le-calcul-cfd-de-chaque-forme)
 concernent les profils NACA et les déformations libres.
 

@@ -83,3 +83,9 @@ NVIDIA en mémoire GPU, fonctions absentes de la bibliothèque standard C++20.
 Ils relèvent du NVIDIA CUDA Toolkit End User License Agreement.
 Le dépôt ne fournit ni binaire du toolkit ni pilote. Les préréglages CPU
 restent indépendants de cette dépendance.
+
+Le solveur adjoint CUDA utilise également cuSPARSE et
+[cuSOLVER 11.7](https://docs.nvidia.com/cuda/archive/11.7.0/cusolver/index.html)
+du même toolkit, sous la même licence. La bibliothèque standard ne fournit
+pas de QR creux sur GPU. Sous Windows, conserver le dossier `bin` du
+toolkit dans `PATH` pour les DLL cuSOLVER, cuSPARSE et cuBLAS.

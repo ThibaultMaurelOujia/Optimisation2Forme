@@ -90,7 +90,9 @@ sous les noms `gradient_m_norm`, `gradient_p_norm` et `gradient_t_norm` dans
 ## Adjoint discret stationnaire
 
 `solve_discrete_adjoint` résout le système transposé d'une Jacobienne CSR avec
-GMRES redémarré et préconditionnement ILU(0). Il vérifie le résidu relatif du
+GMRES redémarré et préconditionnement ILU(0). La variante `solve_direct_adjoint` fournit
+le système transposé équilibré à une fonction de résolution externe, par
+exemple l'adaptateur CUDA. Les deux vérifient le résidu relatif du
 système original. Dans le chemin CFD, la linéarisation et le calcul des
 dérivées de forme restent dans la couche d'application. L'option
 `--gradient-method adjoint` sélectionne ce chemin et réemploie le L-BFGS

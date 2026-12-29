@@ -12,12 +12,14 @@ Navier–Stokes/LES prêt pour des calculs d'ingénierie.
 
 Sous Windows x64, MSVC 2022 avec OpenMP et SFML passe les 34 tests en
 Debug et Release. Avec NVCC 11.7.64 et une GeForce RTX 2070, la suite CUDA
-passe ses 38 tests, dont les comparaisons CFD et FEM sur petits maillages.
+passe ses 40 tests, dont les comparaisons CFD et FEM sur petits maillages.
 Le solide conserve un assemblage CPU.
 
 L'[optimisation de forme](docs/SHAPE_OPTIMIZATION.md) peut intégrer la CFD
-sur une couche en CPU ou CUDA. L'adjoint CPU utilise le résidu du même
-opérateur. Sur le canal laminaire de 72 cellules, l'écart maximal des trois
+sur une couche en CPU ou CUDA. La résolution adjointe utilise GMRES sur CPU
+par défaut. Avec la CFD CUDA, le QR sur GPU est également disponible.
+La jacobienne et les dérivées de forme restent assemblées sur CPU.
+Sur le canal laminaire de 72 cellules, l'écart maximal des trois
 composantes du gradient est inférieur à 0,011 % par rapport aux différences
 finies de simulations indépendantes. Sur le NACA 0012 à 0°, Mach 0,3,
 2 544 cellules et 20 variables, le champ initial converge en 52 100 pas.

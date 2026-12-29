@@ -31,6 +31,7 @@ namespace {
 
 enum class GradientMethod { FiniteDifference, Adjoint };
 
+using pde::app::AdjointBackend;
 using pde::app::NacaBackend;
 
 constexpr std::array<std::pair<std::string_view, NacaBackend>, 3> backends{{
@@ -91,7 +92,9 @@ void print_help() {
         << "  --geometry <fichier.geo>  famille NACA multibloc paramétrée\n"
         << "  --work-directory <dir>   dossier neuf sous le répertoire temporaire du système\n"
         << "  --backend <mode>          CFD 2D cpu (défaut), monocouche volume-cpu ou cuda\n"
-        << "                            L-BFGS et adjoint sur CPU dans les trois modes\n"
+        << "  --adjoint-backend <mode>  système adjoint sur cpu (défaut) ou cuda\n"
+        << "                            cuda exige --backend cuda et --gradient-method adjoint\n"
+        << "                            L-BFGS reste sur CPU\n"
         << "  --threads <n>             threads OpenMP (0 automatique)\n"
         << "  --free-form <n>           3 à 24 contrôles par côté sur le NACA initial, défaut NACA "
            "m/p/t\n"
@@ -187,6 +190,15 @@ CommandLine parse_command_line(int argc, char** argv) {
             }
         } else if (option == "--backend") {
             command_line.flow.backend = parse_backend(require_value(index, option));
+        } else if (option == "--adjoint-backend") {
+            const auto mode = require_value(index, option);
+            if (mode == "cpu") {
+                command_line.flow.adjoint_backend = AdjointBackend::Cpu;
+            } else if (mode == "cuda") {
+                command_line.flow.adjoint_backend = AdjointBackend::Cuda;
+            } else {
+                throw std::invalid_argument("--adjoint-backend attend cpu ou cuda");
+            }
         } else if (option == "--threads") {
             command_line.threads = parse_size(require_value(index, option), option);
         } else if (option == "--free-form") {
@@ -270,6 +282,12 @@ CommandLine parse_command_line(int argc, char** argv) {
     }
     command_line.flow.retain_primal_for_adjoint =
         command_line.gradient_method == GradientMethod::Adjoint;
+    if (command_line.flow.adjoint_backend == AdjointBackend::Cuda &&
+        (command_line.flow.backend != NacaBackend::Cuda ||
+         command_line.gradient_method != GradientMethod::Adjoint)) {
+        throw std::invalid_argument(
+            "--adjoint-backend cuda exige --backend cuda et --gradient-method adjoint");
+    }
     if (!command_line.help && command_line.flow.work_directory.empty()) {
         command_line.flow.work_directory = default_work_directory();
     }
@@ -378,6 +396,17 @@ int main(int argc, char** argv) {
         pde::app::NacaFlowObjective flow_objective(command_line.flow);
         const auto objective = make_optimization_objective(flow_objective, bounds, command_line);
         const auto backend = backend_name(command_line.flow.backend);
+        const bool uses_adjoint = command_line.gradient_method == GradientMethod::Adjoint;
+        const auto adjoint_backend =
+            command_line.flow.adjoint_backend == AdjointBackend::Cuda ? "cuda" : "cpu";
+        // Publier le moteur CFD en dernier pour que le suivi voie les deux choix ensemble.
+        if (uses_adjoint) {
+            std::ofstream adjoint_marker(flow_objective.work_directory() / "adjoint_backend.txt");
+            adjoint_marker << adjoint_backend << '\n';
+            adjoint_marker.close();
+            if (!adjoint_marker)
+                throw std::runtime_error("écriture de adjoint_backend.txt impossible");
+        }
         std::ofstream marker(flow_objective.work_directory() / "backend.txt");
         marker << backend << '\n';
         marker.close();
@@ -386,11 +415,12 @@ int main(int argc, char** argv) {
         std::cout << (command_line.flow.free_form ? "Forme libre" : "NACA") << " — "
                   << bounds.size() << " variables, " << pde::parallel_thread_count()
                   << " threads. Calcul à froid dans " << flow_objective.work_directory() << '\n'
-                  << "CFD " << backend << " · L-BFGS sur CPU\n"
-                  << "Méthode de gradient : "
-                  << (command_line.gradient_method == GradientMethod::Adjoint ? "adjoint"
-                                                                              : "finite-difference")
-                  << std::endl;
+                  << "CFD " << backend << " · L-BFGS sur CPU\n";
+        if (uses_adjoint) {
+            std::cout << "Résolution du système adjoint sur " << adjoint_backend << std::endl;
+        } else {
+            std::cout << "Gradient par différences finies" << std::endl;
+        }
         const pde::OptimizationResult result = pde::minimize_bounded_lbfgs(
             objective, initial, bounds, command_line.optimizer,
             [&](std::size_t iteration, std::span<const double> design, double value) {

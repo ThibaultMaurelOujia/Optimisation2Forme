@@ -69,10 +69,12 @@ void require(bool condition, const char* message) {
     }
 }
 
-void test_adjoint_matches_independent_cold_solves(pde::app::NacaBackend backend) {
+void test_adjoint_matches_independent_cold_solves(pde::app::NacaBackend backend,
+                                                  pde::app::AdjointBackend adjoint_backend) {
     const TemporaryDirectory temporary;
     pde::app::NacaFlowOptimizationOptions options;
     options.backend = backend;
+    options.adjoint_backend = adjoint_backend;
     options.gmsh_executable = PDE_TEST_GMSH_EXECUTABLE;
     options.geometry_path = PDE_TEST_NACA_ADJOINT_GEO;
     options.work_directory = temporary.path() / "adjoint";
@@ -145,6 +147,7 @@ void test_adjoint_matches_independent_cold_solves(pde::app::NacaBackend backend)
     // Sur CUDA, comparer le gradient à des marches indépendantes du même
     // schéma sur CPU, y compris les perturbations de forme.
     if (backend == pde::app::NacaBackend::Cuda) options.backend = pde::app::NacaBackend::VolumeCpu;
+    options.adjoint_backend = pde::app::AdjointBackend::Cpu;
     options.retain_primal_for_adjoint = false;
     pde::app::NacaFlowObjective reference(options);
 
@@ -201,13 +204,16 @@ void test_adjoint_matches_independent_cold_solves(pde::app::NacaBackend backend)
 
 int main(int argc, char** argv) {
     try {
+        using pde::app::AdjointBackend;
         using pde::app::NacaBackend;
         const std::string_view mode = argc == 1 ? "cpu" : argv[1];
-        require(argc <= 2 && (mode == "cpu" || mode == "volume-cpu" || mode == "cuda"),
-                "moteur inconnu");
-        test_adjoint_matches_independent_cold_solves(mode == "cpu"    ? NacaBackend::Cpu
-                                                     : mode == "cuda" ? NacaBackend::Cuda
-                                                                      : NacaBackend::VolumeCpu);
+        const bool cuda = mode == "cuda" || mode == "cuda-adjoint";
+        require(argc <= 2 && (mode == "cpu" || mode == "volume-cpu" || cuda), "moteur inconnu");
+        test_adjoint_matches_independent_cold_solves(
+            cuda            ? NacaBackend::Cuda
+            : mode == "cpu" ? NacaBackend::Cpu
+                            : NacaBackend::VolumeCpu,
+            mode == "cuda-adjoint" ? AdjointBackend::Cuda : AdjointBackend::Cpu);
         std::cout << "[OK] adjoint stationnaire et différences finies sur le canal laminaire\n";
         return 0;
     } catch (const std::exception& error) {

@@ -90,3 +90,15 @@ en 52 100 pas et le premier essai en 57 500. Un pas accepté fait passer
 `J` de 0,417581 à 0,101727. La portance atteint 0,286742 pour une cible de
 0,2 et la traînée augmente de 0,017581 à 0,026486. Ce test s'arrête après
 une itération. Il ne démontre ni l'optimalité ni l'indépendance en maillage.
+
+## Résolution de l'adjoint sur carte NVIDIA
+
+La version CUDA ajoute l'option `--adjoint-backend cuda`, le suivi du moteur
+et la durée de la résolution dans `adjoint.csv`. Les contrôles portent sur
+un système non symétrique exact, le rejet des données invalides et le gradient
+du canal vérifié par des simulations indépendantes. Les 40 tests passent
+sous Windows avec la RTX 2070. Sur le système de 10 176 inconnues du NACA
+initial, le QR donne un résidu de `3,94e-14` et un écart relatif de `6,36e-10`
+avec l'adjoint CPU. Sur cette taille, GMRES sur CPU est plus rapide pour
+l'étape linéaire. Les [temps détaillés](docs/SHAPE_OPTIMIZATION.md) excluent
+la marche en temps. Le calcul de forme et L-BFGS restent sur CPU.

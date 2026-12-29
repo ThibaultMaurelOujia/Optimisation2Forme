@@ -242,6 +242,12 @@ maximal admis de 0,5 %. Le test impose aussi une baisse de l'objectif après
 un pas d'Armijo en deux calculs directs, en réutilisant chaque état convergé
 pour son gradient. Cette vérification porte sur le canal.
 
+Le test `pde_cuda_linear_adjoint_integration` répète le contrôle du
+canal avec la CFD et la résolution de l'adjoint sur GPU. Le test
+`pde_cuda_adjoint_tests` compare le QR CUDA, GMRES sur CPU et une solution
+connue sur une matrice non symétrique. Il contrôle aussi le second membre
+nul, les données invalides et le rejet d'un système singulier incompatible.
+
 ## Contrôles sur GPU
 
 `pde_cuda_smoke` vérifie le chargement des noyaux sur quatre prismes, un

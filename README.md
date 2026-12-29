@@ -50,7 +50,7 @@ Le lanceur ouvre un suivi des contours, résidus et points acceptés. Sous
 macOS ou Linux, remplacer `py` par `python3`.
 
 ```powershell
-py tools/run_free_form.py
+py -3 tools/run_free_form.py
 ```
 
 Ce cas part du NACA 0012 à 0°, Mach 0,3, avec 8 threads et 10 contrôles sur
@@ -62,11 +62,16 @@ résidus et les forces satisfont les critères stationnaires.
 
 Par défaut, `--backend cpu` conserve le solveur 2D historique. Pour comparer
 la même CFD sur une couche, choisir `--backend volume-cpu` sur processeur
-ou `--backend cuda` sur carte NVIDIA. L'adjoint et L-BFGS restent sur CPU.
-Après compilation avec le préréglage `cuda`, le lancement sur GPU se fait avec
+ou `--backend cuda` sur carte NVIDIA. Le solveur linéaire de l'adjoint
+utilise `--adjoint-backend cpu` par défaut. L'option `--adjoint-backend cuda`
+active la factorisation QR sur GPU avec la CFD CUDA. Le CPU conserve
+l'assemblage de la jacobienne, les sensibilités de forme et L-BFGS.
+
+Après compilation avec le préréglage `cuda`, choisir l'une des deux commandes.
 
 ```powershell
-py tools/run_free_form.py --backend cuda
+py -3 tools/run_free_form.py --backend cuda --adjoint-backend cpu
+py -3 tools/run_free_form.py --backend cuda --adjoint-backend cuda
 ```
 
 `--dry-run` affiche les paramètres sans lancer de calcul. `--no-viewer`

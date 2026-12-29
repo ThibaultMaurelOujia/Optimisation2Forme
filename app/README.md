@@ -128,7 +128,10 @@ acceptés à l'interface de suivi.
 `--backend cpu` utilise par défaut le solveur plan. `--backend volume-cpu`
 et `--backend cuda` utilisent le même [opérateur sur une couche](../docs/VOLUME.md#optimiser-un-profil-sur-une-couche).
 En mode `cuda`, la carte NVIDIA exécute la marche en temps de chaque forme.
-Le CPU contrôle la convergence, calcule l'adjoint et pilote L-BFGS.
+Le CPU contrôle la convergence et pilote L-BFGS. La résolution du système
+adjoint reste sur CPU par défaut. L'option `--adjoint-backend cuda`
+l'exécute sur GPU avec `--backend cuda --gradient-method adjoint`.
+Le fichier `adjoint_backend.txt` identifie le mode du système linéaire.
 Une compilation sans CUDA refuse explicitement le choix `cuda`. Le fichier
 `backend.txt` identifie le solveur CFD dans le dossier du calcul.
 

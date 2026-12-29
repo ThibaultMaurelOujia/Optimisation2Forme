@@ -46,9 +46,13 @@ GPU, comparer `volume-cpu` et `cuda` à paramètres identiques. La reconstructio
 et le pas de temps diffèrent du solveur plan historique.
 
 Les contrôles de maillage, la vérification stationnaire, la recherche de
-pas, L-BFGS et la résolution du système adjoint restent sur CPU. En mode
-`cuda`, le calcul adjoint réévalue sur CPU le résidu et les forces du même
-opérateur volumique à l'état obtenu sur GPU. En différences finies, chaque
+pas et L-BFGS restent sur CPU. Le calcul adjoint assemble la jacobienne
+et les sensibilités géométriques sur CPU. Avec `--backend cuda`, le CPU
+réévalue le résidu et les forces du même opérateur volumique à l'état
+obtenu sur GPU. L'option `--adjoint-backend cpu` (par défaut) résout le
+système linéaire avec GMRES. L'option `--adjoint-backend cuda` demande
+une résolution QR creuse sur la carte. Ce choix exige la CFD CUDA et
+`--gradient-method adjoint`. En différences finies, chaque
 perturbation nécessitant une simulation directe utilise le mode choisi.
 Les chronométrages à nombre de pas fixé ne mesurent donc pas la durée
 d'une optimisation complète.
@@ -59,8 +63,8 @@ l'optimisation et ouvre la fenêtre de suivi.
 
 ```powershell
 cmake --workflow --preset cuda
-py tools/run_free_form.py --backend cuda --dry-run
-py tools/run_free_form.py --backend cuda --resolution 0.5 --threads 8
+py -3 tools/run_free_form.py --backend cuda --adjoint-backend cuda --dry-run
+py -3 tools/run_free_form.py --backend cuda --adjoint-backend cuda --resolution 0.5 --threads 8
 ```
 
 Le lanceur part du NACA 0012 droit à Mach 0,3. Par défaut, il utilise
@@ -231,12 +235,19 @@ de mouvement z nulle. Le résidu dépend des cellules voisines jusqu'à deux
 faces de distance, les forces de paroi jusqu'à une face. Les limites,
 le flux de Riemann, le limiteur, les replis et les termes visqueux sont
 réévalués par le même opérateur. Les forces de paroi sont différenciées face
-par face sur le même support. GMRES redémarré et préconditionné ILU(0)
-contrôle le résidu relatif du système transposé original à `1e-8`.
-En monocouche, une permutation de Cuthill–McKee inversée rapproche les
+par face sur le même support. Les deux solveurs linéaires contrôlent le
+résidu relatif du système transposé original à `1e-8`.
+Sur CPU, GMRES redémarré est préconditionné par ILU(0).
+En monocouche sur CPU, une permutation de Cuthill–McKee inversée rapproche les
 blocs voisins avant la construction du préconditionneur. Les quatre
 composantes de chaque cellule restent groupées et la solution est rendue
 dans l'ordre original.
+
+Sur GPU, la [routine QR de cuSOLVER](https://docs.nvidia.com/cuda/archive/11.7.0/cusolver/index.html)
+reçoit la transposée équilibrée en double précision dans la mémoire de la
+carte. La factorisation peut demander beaucoup plus de mémoire que le CSR
+initial. En cas de singularité, de manque de mémoire ou d'échec du contrôle,
+le calcul s'arrête sans bascule vers le CPU.
 
 Sur le NACA 0012 à Mach 0,3 et 0°, pour 2 544 cellules et 20 contrôles,
 le premier champ atteint un résidu maximal de `9,75e-7` à 52 100 pas.
@@ -245,7 +256,8 @@ Les 40 perturbations de forme réutilisent ce champ. Le contrôle de `A v`
 donne un écart relatif de 0,00535 % avec le limiteur retenu.
 
 Pendant le diagnostic, le coefficient de régularisation du limiteur était
-0,3 au lieu de 3. À direction et pas de contrôle identiques (`2,5e-8`), réduire le pas de différentiation de l'état
+0,3 au lieu de 3. À direction et pas de contrôle identiques (`2,5e-8`),
+réduire le pas de différentiation de l'état
 de `6e-6` à `1e-7` abaisse l'écart de `A v` de 26,5 % à 0,019 %.
 Cette vérification ne porte que sur une direction à forme fixe.
 
@@ -258,7 +270,28 @@ Il faut alors comparer plusieurs amplitudes de perturbation et contrôler le
 gradient par des différences finies totales. `adjoint.csv` publie le nombre
 de couleurs, d'appels de résidu d'état, de maillages perturbés, d'itérations
 linéaires et les écarts du système transposé et d'un contrôle directionnel
-de `A`. L'échec du système linéaire arrête le calcul avec son résidu.
+de `A`. Les champs `linear_backend` et `linear_seconds` indiquent le moteur
+et le temps de résolution, avec transferts éventuels et contrôle du résidu.
+Une résolution QR compte pour une opération, un second membre nul pour zéro.
+
+Pour le système initial de 10 176 inconnues, trois résolutions successives
+de la même matrice en Release sous Windows ont donné les mesures suivantes.
+
+| Méthode | Premier appel | Deux appels suivants | Résidu relatif |
+|---|---:|---:|---:|
+| GMRES CPU | 0,218 s | 0,213 et 0,212 s | 8,02e-10 |
+| QR sur RTX 2070 | 2,946 s | 1,461 et 1,473 s | 3,94e-14 |
+
+L'écart relatif L2 des deux vecteurs adjoints est de `6,36e-10`. Le protocole
+compare deux méthodes différentes sur ce seul système, hors assemblage et
+hors marche en temps CFD. Les durées ne préjugent pas du coût des autres
+résolutions de maillage.
+
+Avec la même marche CFD CUDA, les deux solveurs adjoints acceptent la
+première déformation. Le plus grand écart absolu sur les 20 contrôles
+normalisés est de `2,90e-10`. Après 57 500 pas pour cette forme, les
+deux calculs donnent `CL = 0,286742`, `CD = 0,026486` et `J = 0,101727`.
+Cet accord au premier pas ne garantit pas la même suite de formes.
 
 Le système transposé est testé sur un problème non symétrique manufacturé.
 Sur le canal laminaire paramétré à 72 quadrilatères, les trois composantes

@@ -306,6 +306,13 @@ aucun champ en échec. La réduction de CFL à deux niveaux se fait sur GPU.
 Pour l'optimisation, le GPU copie le champ vers l'hôte à chaque mesure.
 Le CPU recalcule alors le résidu et les efforts sur cet état.
 
+Le cœur transpose la jacobienne et équilibre les lignes et le second membre.
+Le mode direct fournit ces données à une fonction de résolution, puis
+contrôle le résidu du système d'origine. Seul l'adaptateur
+`app/optimization/cuda_adjoint.cpp` dépend de cuSOLVER et cuSPARSE.
+Le transfert vers la carte et la copie de la solution font partie du
+chronométrage de la résolution linéaire.
+
 Le solveur de [mécanique](ELASTICITY3D.md) accélère le gradient conjugué
 préconditionné. La préparation de la matrice, les conditions de Dirichlet,
 le contrôle du résidu vrai et le calcul des contraintes restent sur CPU.

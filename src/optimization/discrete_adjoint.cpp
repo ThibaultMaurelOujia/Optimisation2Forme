@@ -205,7 +205,7 @@ double vector_norm(std::span<const double> vector) {
     double scale = 0.0;
     for (const double value : vector) {
         if (!std::isfinite(value)) {
-            throw std::runtime_error("vecteur non fini dans GMRES adjoint");
+            throw std::runtime_error("vecteur non fini dans le système adjoint");
         }
         scale = std::max(scale, std::abs(value));
     }
@@ -411,6 +411,33 @@ AdjointLinearSolution solve_discrete_adjoint(const AdjointCsrMatrix& matrix,
             << " itération(s), résidu relatif vrai " << std::scientific << std::setprecision(6)
             << result.relative_residual << ", tolérance " << options.relative_tolerance;
     throw std::runtime_error(message.str());
+}
+
+AdjointLinearSolution solve_direct_adjoint(const AdjointCsrMatrix& matrix,
+                                           std::span<const double> rhs, DirectLinearSolve solve) {
+    constexpr AdjointLinearSolverOptions options{};
+    validate_system(matrix, rhs, options);
+    if (!solve) throw std::invalid_argument("solveur adjoint direct absent");
+    AdjointLinearSolution result;
+    result.lambda.resize(rhs.size());
+    const double rhs_norm = vector_norm(rhs);
+    if (rhs_norm == 0.0) return result;
+
+    const auto system = equilibrate_transpose(matrix);
+    std::vector<double> work(rhs.size());
+    for (std::size_t row = 0; row < rhs.size(); ++row) work[row] = rhs[row] / system.row_scale[row];
+    if (!finite_vector(work)) throw std::runtime_error("second membre adjoint équilibré non fini");
+    solve(system.matrix, work, result.lambda);
+    result.iterations = 1U;
+    original_residual(matrix, rhs, result.lambda, work);
+    result.relative_residual = vector_norm(work) / rhs_norm;
+    if (!(result.relative_residual <= options.relative_tolerance)) {
+        std::ostringstream message;
+        message << "résidu relatif vrai de l'adjoint direct " << std::scientific
+                << result.relative_residual << " supérieur au seuil " << options.relative_tolerance;
+        throw std::runtime_error(message.str());
+    }
+    return result;
 }
 
 }  // namespace pde
