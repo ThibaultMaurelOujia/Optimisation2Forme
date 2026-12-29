@@ -99,6 +99,9 @@ class Run:
             try:
                 mode = (self.directory / "backend.txt").read_text(encoding="utf-8").strip()
                 self.backend = BACKENDS.get(mode, "")
+                adjoint = (self.directory / "adjoint_backend.txt").read_text(encoding="utf-8").strip()
+                if self.backend and adjoint in ("cpu", "cuda"):
+                    self.backend += "   ·   Adjoint sur " + ("GPU" if adjoint == "cuda" else "CPU")
             except OSError:
                 pass  # Démarrage en cours ou calcul antérieur sans marqueur.
         result = self.read("result.csv", lambda r: r["status"].strip(), final=True)

@@ -95,7 +95,9 @@ void check_restarted_gmres() {
                 "solution GMRES redémarrée différente du vecteur manufacturé");
     }
     require_throw<std::runtime_error>(
-        [&] { static_cast<void>(pde::solve_discrete_adjoint(matrix, rhs, {1U, 1U, 1.0e-11})); },
+        [&] {
+            static_cast<void>(pde::solve_discrete_adjoint(matrix, rhs, {1U, 1U, 1.0e-11}));
+        },
         "non convergé");
 }
 
@@ -111,6 +113,23 @@ void check_contracts() {
                 zero.relative_residual == 0.0,
             "le système adjoint homogène ne rend pas la solution nulle");
 
+    const auto exact = pde::solve_direct_adjoint(
+        matrix, rhs,
+        [](const pde::AdjointCsrMatrix& a, std::span<const double> b, std::span<double> x) {
+            require(a.values[0] == 1. && a.values[1] == 1. && b[0] == 2. && b[1] == 4.,
+                    "transposée mal équilibrée");
+            x[0] = b[1];
+            x[1] = b[0];
+        });
+    require(exact.lambda == std::vector<double>{4., 2.} && exact.relative_residual == 0.,
+            "adjoint direct incorrect");
+    require_throw<std::runtime_error>(
+        [&] {
+            static_cast<void>(pde::solve_direct_adjoint(
+                matrix, rhs,
+                [](const pde::AdjointCsrMatrix&, std::span<const double>, std::span<double>) {}));
+        },
+        "résidu relatif vrai");
     const pde::AdjointCsrMatrix unsorted{{0U, 2U, 2U}, {1U, 0U}, {2.0, 3.0}};
     require_throw<std::invalid_argument>(
         [&] { static_cast<void>(pde::solve_discrete_adjoint(unsorted, rhs)); }, "colonnes");

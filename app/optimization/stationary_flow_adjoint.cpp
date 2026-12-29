@@ -1,6 +1,7 @@
 #include "stationary_flow_adjoint.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -9,6 +10,9 @@
 #include <vector>
 
 #include "volume_section.hpp"
+#if PDE_HAS_CUDA
+#include "cuda_adjoint.hpp"
+#endif
 
 namespace pde::app {
 namespace {
@@ -238,7 +242,7 @@ StationaryFlowAdjoint solve_adjoint_impl(const Mesh2d& mesh, Operator& spatial_o
                                          const FlowField& state,
                                          const AerodynamicReference& reference, const IdealGas& gas,
                                          std::span<const std::int32_t> wall_tags,
-                                         Vec2 objective_force_derivative) {
+                                         Vec2 objective_force_derivative, AdjointBackend backend) {
     // Sur la section monocouche, une perturbation plus grande peut changer
     // de branche dans le limiteur au voisinage d'un état stationnaire.
     constexpr bool volume = std::is_same_v<Operator, VolumeSectionOperator>;
@@ -312,9 +316,23 @@ StationaryFlowAdjoint solve_adjoint_impl(const Mesh2d& mesh, Operator& spatial_o
     if (!std::isfinite(state_error)) {
         throw std::runtime_error("contrôle directionnel non fini de la jacobienne CFD");
     }
-    auto solution = volume ? solve_reordered(stencils, matrix, objective_derivative)
-                           : solve_discrete_adjoint(matrix, objective_derivative);
-    return {std::move(solution), colors.size(), 2U * components * colors.size() + 2U, state_error};
+    // Mesurer le système linéaire seul, transferts éventuels compris.
+    const auto start = std::chrono::steady_clock::now();
+    AdjointLinearSolution solution;
+    if (backend == AdjointBackend::Cpu) {
+        solution = volume ? solve_reordered(stencils, matrix, objective_derivative)
+                          : solve_discrete_adjoint(matrix, objective_derivative);
+#if PDE_HAS_CUDA
+    } else if (volume && backend == AdjointBackend::Cuda) {
+        solution = solve_cuda_adjoint(matrix, objective_derivative);
+#endif
+    } else {
+        throw std::invalid_argument("moteur adjoint indisponible pour cet opérateur CFD");
+    }
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    return {std::move(solution), colors.size(), 2U * components * colors.size() + 2U, state_error,
+            seconds};
 }
 
 }  // namespace
@@ -322,17 +340,19 @@ StationaryFlowAdjoint solve_adjoint_impl(const Mesh2d& mesh, Operator& spatial_o
 StationaryFlowAdjoint solve_stationary_flow_adjoint(
     const Mesh2d& mesh, CompressibleFiniteVolumeOperator& spatial_operator, const FlowField& state,
     const AerodynamicReference& reference, const IdealGas& gas,
-    std::span<const std::int32_t> wall_tags, Vec2 objective_force_derivative) {
+    std::span<const std::int32_t> wall_tags, Vec2 objective_force_derivative,
+    AdjointBackend backend) {
     return solve_adjoint_impl(mesh, spatial_operator, state, reference, gas, wall_tags,
-                              objective_force_derivative);
+                              objective_force_derivative, backend);
 }
 
 StationaryFlowAdjoint solve_stationary_flow_adjoint(
     const Mesh2d& mesh, VolumeSectionOperator& spatial_operator, const FlowField& state,
     const AerodynamicReference& reference, const IdealGas& gas,
-    std::span<const std::int32_t> wall_tags, Vec2 objective_force_derivative) {
+    std::span<const std::int32_t> wall_tags, Vec2 objective_force_derivative,
+    AdjointBackend backend) {
     return solve_adjoint_impl(mesh, spatial_operator, state, reference, gas, wall_tags,
-                              objective_force_derivative);
+                              objective_force_derivative, backend);
 }
 
 }  // namespace pde::app

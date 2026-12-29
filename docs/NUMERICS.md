@@ -802,6 +802,13 @@ flux. La pente dépend des voisines immédiates. Une face intérieure utilise
 deux pentes, ce qui étend le support du résidu à deux traversées de face.
 Une face de paroi utilise seulement la pente de sa cellule propriétaire.
 
+La résolution du système transposé utilise GMRES et ILU(0) sur CPU ou
+une factorisation QR creuse en double précision sur GPU. Sur le chemin
+CUDA, la dissection emboîtée limite le remplissage et le seuil de
+singularité vaut `1e-14` après équilibrage des lignes de la transposée.
+Les deux chemins imposent le même résidu relatif euclidien de `1e-8`
+sur le système original. Pour un second membre nul, la solution est nulle.
+
 ## Calculs CPU et CUDA
 
 Les deux chemins de la CFD volumique utilisent les mêmes fonctions de

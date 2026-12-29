@@ -36,4 +36,12 @@ struct AdjointLinearSolution {
     const AdjointCsrMatrix& matrix, std::span<const double> d_objective_d_state,
     const AdjointLinearSolverOptions& options = {});
 
+// Le solveur direct reçoit Aᵀ et le second membre déjà équilibrés, puis
+// remplit λ. Le cœur vérifie lui-même le résidu du système d'origine.
+using DirectLinearSolve = void (*)(const AdjointCsrMatrix&, std::span<const double>,
+                                   std::span<double>);
+[[nodiscard]] AdjointLinearSolution solve_direct_adjoint(
+    const AdjointCsrMatrix& matrix, std::span<const double> d_objective_d_state,
+    DirectLinearSolve solve);
+
 }  // namespace pde

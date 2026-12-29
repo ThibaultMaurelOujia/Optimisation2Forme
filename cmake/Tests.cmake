@@ -210,7 +210,9 @@ if(BUILD_TESTING)
         if(PDE_ENABLE_CUDA)
             add_test(NAME pde_cuda_adjoint_integration
                 COMMAND pde_naca_adjoint_integration_tests cuda)
-            set_tests_properties(pde_cuda_adjoint_integration PROPERTIES
+            add_test(NAME pde_cuda_linear_adjoint_integration
+                COMMAND pde_naca_adjoint_integration_tests cuda-adjoint)
+            set_tests_properties(pde_cuda_adjoint_integration pde_cuda_linear_adjoint_integration PROPERTIES
                 LABELS "gmsh;integration;optimization;volume;cuda" TIMEOUT 180 RUN_SERIAL TRUE)
         endif()
         set_tests_properties(pde_naca_adjoint_integration_tests PROPERTIES
@@ -226,6 +228,13 @@ if(BUILD_TESTING)
     target_link_libraries(pde_volume_section_tests PRIVATE pde::app_support)
     add_test(NAME pde_volume_section_tests COMMAND pde_volume_section_tests)
     set_tests_properties(pde_volume_section_tests PROPERTIES LABELS "optimization;volume")
+    if(PDE_ENABLE_CUDA)
+        add_executable(pde_cuda_adjoint_tests tests/cuda_adjoint_tests.cpp)
+        target_link_libraries(pde_cuda_adjoint_tests PRIVATE pde::app_support)
+        add_test(NAME pde_cuda_adjoint_tests COMMAND pde_cuda_adjoint_tests)
+        set_tests_properties(pde_cuda_adjoint_tests PROPERTIES
+            LABELS "optimization;volume;cuda" RUN_SERIAL TRUE TIMEOUT 60)
+    endif()
     get_property(PDE_ALL_TESTS DIRECTORY PROPERTY TESTS)
     set_tests_properties(${PDE_ALL_TESTS} PROPERTIES
         ENVIRONMENT "OMP_NUM_THREADS=1;OMP_DYNAMIC=FALSE"

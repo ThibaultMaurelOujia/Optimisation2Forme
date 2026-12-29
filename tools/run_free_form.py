@@ -14,6 +14,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=("cpu", "volume-cpu", "cuda"), default="cpu",
                         help="CFD plane sur CPU (défaut) ou monocouche sur CPU ou CUDA")
+    parser.add_argument("--adjoint-backend", choices=("cpu", "cuda"), default="cpu",
+                        help="système adjoint sur CPU (défaut) ou CUDA avec la CFD CUDA")
     parser.add_argument("--gradient-method", choices=("adjoint", "finite-difference"),
                         default="adjoint", help="méthode de gradient (défaut adjoint)")
     parser.add_argument("--resolution", type=float, default=0.5,
@@ -27,6 +29,8 @@ def main():
     parser.add_argument("--iterations", type=int, default=20, help="limite des itérations L-BFGS")
     parser.add_argument("--dry-run", action="store_true", help="afficher les paramètres sans calcul")
     args = parser.parse_args()
+    if args.adjoint_backend == "cuda" and (args.backend != "cuda" or args.gradient_method != "adjoint"):
+        parser.error("--adjoint-backend cuda exige --backend cuda et --gradient-method adjoint")
     if not 3 <= args.controls <= 24 or args.threads < 0 or args.iterations < 1:
         parser.error("contrôles, threads ou limite d'itérations invalides")
     if not 0.5 <= args.resolution <= 4 or not (2 * args.resolution).is_integer():
@@ -43,7 +47,7 @@ def main():
         parser.error(f"compiler d'abord avec cmake --workflow --preset {preset}")
     command = [
         str(solver), "--geometry", str(root / "meshes" / "naca2412_multiblock.geo"),
-        "--backend", args.backend,
+        "--backend", args.backend, "--adjoint-backend", args.adjoint_backend,
         "--free-form", str(args.controls), "--max-displacement", "0.02",
         "--gradient-method", args.gradient_method, "--fd-step", "0.002", "--threads", str(args.threads),
         "--initial-m", "0", "--initial-p", "0.4", "--initial-t", "0.12",

@@ -339,6 +339,10 @@ std::vector<double> NacaFlowOptimizationOptions::initial_variables(
 }
 
 void NacaFlowOptimizationOptions::validate() const {
+    if (adjoint_backend != AdjointBackend::Cpu && adjoint_backend != AdjointBackend::Cuda)
+        throw std::invalid_argument("moteur adjoint inconnu");
+    if (adjoint_backend == AdjointBackend::Cuda && backend != NacaBackend::Cuda)
+        throw std::invalid_argument("l'adjoint CUDA exige le moteur CFD CUDA");
     if (backend != NacaBackend::Cpu && backend != NacaBackend::VolumeCpu &&
         backend != NacaBackend::Cuda)
         throw std::invalid_argument("moteur CFD inconnu");
@@ -764,9 +768,9 @@ struct NacaFlowObjective::Implementation {
         auto spatial_operator = make_operator(base.mesh);
         FlowField base_residual(base.state.size());
         spatial_operator.compute(base.state, base_residual);
-        const auto adjoint =
-            solve_stationary_flow_adjoint(base.mesh, spatial_operator, base.state, reference,
-                                          options.gas, wall_tags, force_derivative);
+        const auto adjoint = solve_stationary_flow_adjoint(
+            base.mesh, spatial_operator, base.state, reference, options.gas, wall_tags,
+            force_derivative, options.adjoint_backend);
 
         const auto scales = stationary_residual_scales(reference, options.gas);
         FlowField residual(base.state.size());
@@ -823,14 +827,17 @@ struct NacaFlowObjective::Implementation {
         if (!adjoint_csv.is_open()) {
             adjoint_csv.open(options.work_directory / "adjoint.csv");
             adjoint_csv << "evaluation,gradient,status,colors,state_residual_calls,shape_meshes,"
-                           "linear_iterations,linear_relative_residual,state_direction_error\n";
+                           "linear_iterations,linear_relative_residual,state_direction_error,"
+                           "linear_backend,linear_seconds\n";
         }
         adjoint_csv << evaluation_id << ',' << gradient_id << ','
                     << (feasible ? "feasible" : "infeasible_shape_stencil") << ','
                     << adjoint.color_count << ',' << adjoint.state_residual_calls << ','
                     << shape_mesh_count << ',' << adjoint.linear.iterations << ','
                     << std::setprecision(17) << adjoint.linear.relative_residual << ','
-                    << adjoint.state_direction_error << '\n';
+                    << adjoint.state_direction_error << ','
+                    << (options.adjoint_backend == AdjointBackend::Cuda ? "cuda" : "cpu") << ','
+                    << adjoint.linear_seconds << '\n';
         adjoint_csv.flush();
         if (!adjoint_csv) {
             throw std::runtime_error("écriture du journal adjoint.csv impossible");

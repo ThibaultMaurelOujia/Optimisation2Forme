@@ -6,6 +6,9 @@ if(NOT PDE_ENABLE_CUDA)
 endif()
 
 find_package(CUDAToolkit 11.7 REQUIRED)
+target_sources(pde_app_support PRIVATE app/optimization/cuda_adjoint.cpp)
+target_link_libraries(pde_app_support PRIVATE CUDA::cusolver CUDA::cusparse CUDA::cudart)
+
 if(NOT CUDAToolkit_NVCC_EXECUTABLE)
     message(FATAL_ERROR "Le compilateur nvcc est requis avec PDE_ENABLE_CUDA")
 endif()
