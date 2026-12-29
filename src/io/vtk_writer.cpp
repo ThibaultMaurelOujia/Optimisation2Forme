@@ -1,24 +1,17 @@
 #include "pde/io/vtk_writer.hpp"
 
-#if defined(_WIN32)
-#include "windows_temporary_file.hpp"
-#else
-#include <unistd.h>
-#endif
-
 #include <array>
-#include <cerrno>
 #include <cmath>
-#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
+
+#include "vtk_atomic.hpp"
 
 namespace pde {
 namespace {
@@ -28,33 +21,6 @@ struct PreparedCellFields {
     std::vector<double> mach;
     std::vector<double> pressure_coefficient;
 };
-
-#if !defined(_WIN32)
-std::filesystem::path create_unique_temporary_file(const std::filesystem::path& target) {
-    const std::filesystem::path template_path =
-        target.parent_path() / ("." + target.filename().string() + ".partial.XXXXXX");
-    std::string template_text = template_path.string();
-    std::vector<char> writable_template(template_text.begin(), template_text.end());
-    writable_template.push_back('\0');
-
-    errno = 0;
-    const int descriptor = ::mkstemp(writable_template.data());
-    if (descriptor < 0) {
-        const std::error_code error(errno, std::generic_category());
-        throw std::runtime_error("impossible de créer la sortie VTK temporaire : " +
-                                 error.message());
-    }
-    const std::filesystem::path temporary{writable_template.data()};
-    if (::close(descriptor) != 0) {
-        const std::error_code error(errno, std::generic_category());
-        std::error_code removal_error;
-        std::filesystem::remove(temporary, removal_error);
-        throw std::runtime_error("impossible de fermer la sortie VTK temporaire : " +
-                                 error.message());
-    }
-    return temporary;
-}
-#endif
 
 void validate_diagnostic(std::span<const double> values, std::size_t cell_count,
                          std::string_view name) {
@@ -109,50 +75,6 @@ void write_unstructured_grid(std::ofstream& output, const Mesh2d& mesh, std::str
     output << "CELL_TYPES " << mesh.cell_count() << '\n';
     for (Index cell = 0; cell < mesh.cell_count(); ++cell) {
         output << (mesh.nodes_of_cell(cell).size() == 3U ? "5\n" : "9\n");
-    }
-}
-
-template <typename WriteContents>
-void write_atomic_text_file(const std::filesystem::path& path, WriteContents&& write_contents) {
-#if defined(_WIN32)
-    windows_io::TemporaryFile file(path, true);
-    const auto& temporary = file.path();
-    {
-#else
-    const std::filesystem::path temporary = create_unique_temporary_file(path);
-    try {
-#endif
-        std::ofstream output(temporary, std::ios::out | std::ios::trunc);
-        if (!output) {
-            throw std::runtime_error("impossible d'ouvrir la sortie VTK temporaire : " +
-                                     temporary.string());
-        }
-        write_contents(output);
-        output.flush();
-        if (!output) {
-            throw std::runtime_error("échec pendant l'écriture VTK temporaire : " +
-                                     temporary.string());
-        }
-        output.close();
-        if (!output) {
-            throw std::runtime_error("échec pendant la fermeture VTK temporaire : " +
-                                     temporary.string());
-        }
-
-#if defined(_WIN32)
-        file.install(path);
-#else
-        std::error_code rename_error;
-        std::filesystem::rename(temporary, path, rename_error);
-        if (rename_error) {
-            throw std::runtime_error("impossible d'installer atomiquement la sortie VTK : " +
-                                     rename_error.message());
-        }
-    } catch (...) {
-        std::error_code removal_error;
-        std::filesystem::remove(temporary, removal_error);
-        throw;
-#endif
     }
 }
 
@@ -221,7 +143,7 @@ void write_legacy_vtk(const std::filesystem::path& path, const Mesh2d& mesh,
     validate_diagnostic(diagnostics.vorticity, mesh.cell_count(), "vorticity");
     const PreparedCellFields fields = prepare_cell_fields(mesh, solution, gas, reference_state);
 
-    write_atomic_text_file(path, [&](std::ofstream& output) {
+    vtk_detail::write_atomic_text_file(path, [&](std::ofstream& output) {
         write_unstructured_grid(output, mesh, "PDE compressible 2D");
         output << "CELL_DATA " << mesh.cell_count() << '\n';
 
@@ -293,7 +215,7 @@ void write_legacy_structural_vtk(const std::filesystem::path& path, const Mesh2d
         }
     }
 
-    write_atomic_text_file(path, [&](std::ofstream& output) {
+    vtk_detail::write_atomic_text_file(path, [&](std::ofstream& output) {
         write_unstructured_grid(output, mesh, "PDE élasticité linéaire 2D");
         output << "POINT_DATA " << mesh.node_count() << '\n';
         output << "VECTORS displacement double\n";
@@ -350,7 +272,7 @@ void write_legacy_structural_vtk(const std::filesystem::path& path, const Mesh2d
         }
     }
 
-    write_atomic_text_file(path, [&](std::ofstream& output) {
+    vtk_detail::write_atomic_text_file(path, [&](std::ofstream& output) {
         output << std::setprecision(17);
         output << "# vtk DataFile Version 3.0\n";
         output << "PDE élasticité quadratique P2 2D\n";

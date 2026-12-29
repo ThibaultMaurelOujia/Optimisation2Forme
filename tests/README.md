@@ -217,3 +217,7 @@ contrôle le retour MSH, les tags, l'ordre du contour et le refus d'écrasement.
 Le test d'intégration NACA vérifie également un cas à 10 variables, les
 21 évaluations centrées, un pas Armijo et les journaux. Son unique pas CFD
 par évaluation sert à tester l'orchestration et ne qualifie pas les forces.
+
+## Volumes
+
+Le groupe CTest `volume` contient la géométrie, la CFD et la mécanique 3D. Voir [le guide](../docs/VOLUME.md).

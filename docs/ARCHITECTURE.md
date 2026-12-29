@@ -263,3 +263,15 @@ Les exécutables sont groupés par usage dans [app](../app/README.md).
 Les dossiers `cases`, `meshes` et `verification` gardent leurs chemins pour
 préserver les scripts, manifestes et références existants.
 Le projet acoustique structuré reste autonome dans `acoustics3d`.
+
+## Maillage volumique partagé
+
+`pde::extrude_mesh` transforme la section validée en `Mesh3d`. Les numéros
+des nœuds et des cellules suivent les plans et les couches. La base orientée
+dans le sens trigonométrique précède le sommet dans la connectivité. Une face
+est stockée une seule fois avec sa normale sortant du propriétaire. Les faces
+latérales précèdent les faces des plans. Les étiquettes réservées `z_min_tag`
+et `z_max_tag` identifient les deux extrémités. Le maillage conserve volumes,
+aires, normales et adjacences CSR. `pde_volume` lie le cœur existant et réunit
+ce maillage, la sortie VTK, la mécanique et les opérateurs de `src/volume/`.
+`app/volume` contient les deux points d'entrée.

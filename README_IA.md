@@ -1,5 +1,11 @@
 # README IA
 
+## Volumes extrudés
+
+Lire [le guide](docs/VOLUME.md) avant de travailler sur les cibles
+`pde_flow3d` et `pde_elasticity3d`. Les recettes historiques décrivent
+le chemin plan. Le code volumique a son propre groupe CTest `volume`.
+
 ## Mission courante
 
 Stabiliser le solveur compressible 2D et qualifier le premier backend FEM sans
