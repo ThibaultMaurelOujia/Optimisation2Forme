@@ -5,6 +5,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pde/core/parallel.hpp"
@@ -19,7 +20,7 @@ using pde::Index;
 
 struct Options {
     std::filesystem::path mesh, vtk;
-    Index nx = 8, layers = 1, steps = 1, threads = 0;
+    Index nx = 8, layers = 1, steps = 1, threads = 0, repeat = 1;
     double mach = 0.3, depth = 1.0, viscosity = 1.8e-5, cfl = 0.45;
     bool first_order = false, pulse = false;
     std::string backend = "cpu";
@@ -28,7 +29,8 @@ struct Options {
 void help() {
     std::cout << "pde_flow3d [--mesh section.msh | --nx 8] [--layers 1] [--depth 1]\n"
                  "  [--steps 1] [--mach 0.3] [--viscosity 1.8e-5] [--cfl 0.45]\n"
-                 "  [--threads 0] [--first-order] [--pulse] [--vtk sortie.vtk] [--backend cpu]\n";
+                 "  [--threads 0] [--first-order] [--pulse] [--vtk sortie.vtk] [--backend "
+                 "cpu|cuda|compare] [--repeat 1]\n";
 }
 Options parse(int argc, char** argv) {
     Options o;
@@ -57,6 +59,8 @@ Options parse(int argc, char** argv) {
             explicit_nx = true;
         } else if (key == "--steps")
             o.steps = pde::app::parse_unsigned_integer<Index>(value, key);
+        else if (key == "--repeat")
+            o.repeat = pde::app::parse_unsigned_integer<Index>(value, key);
         else if (key == "--layers")
             o.layers = pde::app::parse_unsigned_integer<Index>(value, key);
         else if (key == "--threads")
@@ -79,7 +83,12 @@ Options parse(int argc, char** argv) {
         throw std::invalid_argument("paramètres hors domaine");
     if (!o.vtk.empty() && o.vtk.extension() != ".vtk")
         throw std::invalid_argument("extension .vtk attendue");
-    if (o.backend != "cpu") throw std::invalid_argument("backend attendu : cpu");
+    if (!o.repeat) throw std::invalid_argument("--repeat doit être strictement positif");
+    if (o.backend != "cpu" && o.backend != "cuda" && o.backend != "compare")
+        throw std::invalid_argument("choisir --backend cpu, cuda ou compare");
+#if !PDE_HAS_CUDA
+    if (o.backend != "cpu") throw std::invalid_argument("CUDA absent de cette compilation");
+#endif
     return o;
 }
 
@@ -95,6 +104,47 @@ void write_field(const std::filesystem::path& path, const pde::Mesh3d& mesh, con
         w[i] = q.w;
     }
     pde::write_volume_vtk(path, mesh, {}, {"density", rho, "velocity", u, v, w});
+}
+
+struct Samples {
+    Solution last;
+    std::vector<double> loops, totals;
+    void append(Solution s) {
+        loops.push_back(s.seconds);
+        totals.push_back(s.total_seconds);
+        last = std::move(s);
+    }
+    static double median(std::vector<double> v) {
+        std::sort(v.begin(), v.end());
+        return 0.5 * (v[(v.size() - 1) / 2] + v[v.size() / 2]);
+    }
+};
+
+double scaled_error(const Solution& cpu, const Solution& gpu) {
+    double worst = 0;
+    const auto error = [&](double x, double y) {
+        if (!std::isfinite(x) || !std::isfinite(y))
+            throw std::runtime_error("valeur non finie pendant la comparaison");
+        worst = std::max(worst, std::abs(x - y) / std::max({1.0, std::abs(x), std::abs(y)}));
+    };
+    if (cpu.cells.size() != gpu.cells.size())
+        throw std::runtime_error("dimensions des champs différentes");
+    for (std::size_t i = 0; i < cpu.cells.size(); ++i) {
+        const auto a = cpu.cells[i], b = gpu.cells[i];
+        error(a.rho, b.rho);
+        error(a.mx, b.mx);
+        error(a.my, b.my);
+        error(a.mz, b.mz);
+        error(a.energy, b.energy);
+    }
+    return worst;
+}
+
+void emit(const char* label, const Samples& series, Vec force, double scale) {
+    std::cout << ",\"" << label << "_seconds\":" << Samples::median(series.loops) << ",\"" << label
+              << "_total_seconds\":" << Samples::median(series.totals) << ",\"" << label
+              << "_time\":" << series.last.time << ",\"" << label << "_cl\":" << force.y / scale
+              << ",\"" << label << "_cd\":" << force.x / scale;
 }
 
 void run(const Options& o) {
@@ -126,16 +176,38 @@ void run(const Options& o) {
         }
     }
     const double scale = 0.5 * p.reference.rho * p.reference.u * p.reference.u * mesh.depth;
-    const auto solution = solve_cpu(mesh, bc, p, initial, o.steps);
-    const auto force = wall_force(mesh, bc, p, solution.cells);
-    if (!o.vtk.empty()) write_field(o.vtk, mesh, solution, p.gas);
+    if (!(scale > 0 && std::isfinite(scale)))
+        throw std::invalid_argument("échelle de force invalide");
+    const bool compare = o.backend == "compare";
+    Samples cpu, gpu;
+    double max_error = 0;
+    const auto on_cpu = [&]() { cpu.append(solve_cpu(mesh, bc, p, initial, o.steps)); };
+#if PDE_HAS_CUDA
+    const auto on_gpu = [&]() { gpu.append(solve_cuda(mesh, bc, p, initial, o.steps)); };
+    if (compare) {
+        // Amorcer les deux runtimes hors chronométrage sans réutiliser l'état.
+        (void)solve_cpu(mesh, bc, p, initial, 1);
+        (void)solve_cuda(mesh, bc, p, initial, 1);
+    }
+#endif
+    for (Index sample = 0; sample < o.repeat; ++sample) {
+#if PDE_HAS_CUDA
+        if (o.backend == "cuda" || (compare && sample % 2 == 1)) on_gpu();
+#endif
+        if (o.backend != "cuda") on_cpu();
+#if PDE_HAS_CUDA
+        if (compare && sample % 2 == 0) on_gpu();
+#endif
+        if (compare) max_error = std::max(max_error, scaled_error(cpu.last, gpu.last));
+    }
+    if (!o.vtk.empty()) write_field(o.vtk, mesh, o.backend == "cpu" ? cpu.last : gpu.last, p.gas);
     std::cout << std::setprecision(17) << "{\"cells\":" << mesh.cell_count()
               << ",\"layers\":" << o.layers << ",\"steps\":" << o.steps
-              << ",\"threads\":" << pde::parallel_thread_count()
-              << ",\"cpu_seconds\":" << solution.seconds
-              << ",\"cpu_total_seconds\":" << solution.total_seconds
-              << ",\"cpu_time\":" << solution.time << ",\"cpu_cl\":" << force.y / scale
-              << ",\"cpu_cd\":" << force.x / scale << "}\n";
+              << ",\"threads\":" << pde::parallel_thread_count() << ",\"repeat\":" << o.repeat;
+    if (!cpu.loops.empty()) emit("cpu", cpu, wall_force(mesh, bc, p, cpu.last.cells), scale);
+    if (!gpu.loops.empty()) emit("cuda", gpu, wall_force(mesh, bc, p, gpu.last.cells), scale);
+    if (compare) std::cout << ",\"max_scaled_error\":" << max_error;
+    std::cout << "}\n";
 }
 }  // namespace
 

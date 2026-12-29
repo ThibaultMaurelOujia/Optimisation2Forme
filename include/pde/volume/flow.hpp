@@ -33,6 +33,11 @@ struct Solution {
 [[nodiscard]] Solution solve_cpu(const Mesh3d&, const Boundaries&, const Settings&,
                                  std::span<const State> initial, Index steps);
 
+#if PDE_HAS_CUDA
+[[nodiscard]] Solution solve_cuda(const Mesh3d&, const Boundaries&, const Settings&,
+                                  std::span<const State> initial, Index steps);
+#endif
+
 // Force du fluide sur les parois solides (hors plans de symétrie).
 [[nodiscard]] Vec wall_force(const Mesh3d&, const Boundaries&, const Settings&,
                              std::span<const State> cells);

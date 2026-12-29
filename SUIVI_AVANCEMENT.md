@@ -63,3 +63,11 @@ Ajout du maillage partagé, des flux à cinq variables, de la marche SSP-RK2,
 des éléments prisme et hexaèdre, des applications et des tests associés.
 Compilations Windows x64 Debug et Release réussies. Les tests de calcul
 et les campagnes de comparaison sont différés à la demande utilisateur.
+
+## Ajout du backend CUDA volumique
+
+Compilation avec NVCC 11.7.64 et MSVC sur Windows. Construction CUDA
+Release, puis reconstruction CPU Release et Debug avec OpenMP et SFML.
+Le contrôle minimal `pde_cuda_smoke` passe sur RTX 2070. Les contrôles
+d'équivalence, les suites de calcul, les campagnes NACA et les mesures de
+performances restent en attente. Aucun gain de vitesse n'est revendiqué.

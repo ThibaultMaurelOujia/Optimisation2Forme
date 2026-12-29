@@ -2,6 +2,11 @@
   "version": 6,
   "configurePresets": [
     {
+      "name": "cuda",
+      "inherits": "release",
+      "cacheVariables": { "PDE_ENABLE_CUDA": "ON" }
+    },
+    {
       "name": "native",
       "hidden": true,
       "binaryDir": "${sourceDir}/build/${presetName}",
@@ -29,11 +34,18 @@
     }
   ],
   "buildPresets": [
+    { "name": "cuda", "configurePreset": "cuda", "configuration": "Release", "jobs": 4 },
     { "name": "debug", "configurePreset": "debug", "configuration": "Debug", "jobs": 4 },
     { "name": "release", "configurePreset": "release", "configuration": "Release", "jobs": 4 },
     { "name": "sanitizers", "configurePreset": "sanitizers", "configuration": "Debug" }
   ],
   "testPresets": [
+    {
+      "name": "cuda",
+      "configurePreset": "cuda",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
     {
       "name": "debug",
       "configurePreset": "debug",
@@ -54,6 +66,13 @@
     }
   ],
   "workflowPresets": [
+    {
+      "name": "cuda",
+      "steps": [
+        { "type": "configure", "name": "cuda" },
+        { "type": "build", "name": "cuda" }
+      ]
+    },
     {
       "name": "release",
       "steps": [

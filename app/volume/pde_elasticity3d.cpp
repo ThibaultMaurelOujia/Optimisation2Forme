@@ -14,6 +14,9 @@
 
 #include "pde/core/parallel.hpp"
 #include "pde/fem/elasticity3d.hpp"
+#if PDE_HAS_CUDA
+#include "pde/fem/cuda_cg.hpp"
+#endif
 #include "pde/io/gmsh_reader.hpp"
 #include "pde/io/volume_vtk.hpp"
 #include "strict_cli_parse.hpp"
@@ -31,6 +34,7 @@ struct Options {
     std::filesystem::path mesh, vtk;
     std::optional<std::int32_t> clamp_tag;
     std::optional<bool> plane;
+    std::string backend{"cpu"};
 };
 
 Options parse(int argc, char** argv) {
@@ -45,7 +49,15 @@ Options parse(int argc, char** argv) {
         }
         if (++i == argc) throw std::invalid_argument("valeur manquante pour " + std::string(flag));
         const std::string_view value(argv[i]);
-        if (flag == "--cells") {
+        if (value.empty()) throw std::invalid_argument("valeur vide pour " + std::string(flag));
+        if (flag == "--backend") {
+            config.backend = value;
+            if (value != "cpu" && value != "cuda" && value != "compare")
+                throw std::invalid_argument("choisir --backend cpu, cuda ou compare");
+#if !PDE_HAS_CUDA
+            if (value != "cpu") throw std::invalid_argument("CUDA absent de cette compilation");
+#endif
+        } else if (flag == "--cells") {
             config.cells = app::parse_unsigned_integer<Index>(value, flag);
             specified_cells = true;
         } else if (flag == "--layers")
@@ -71,7 +83,7 @@ Options parse(int argc, char** argv) {
         } else
             throw std::invalid_argument("option inconnue " + std::string(flag));
     }
-    if (!config.cells || !config.layers || config.depth <= 0 ||
+    if (!config.cells || config.cells > 8192 || !config.layers || config.depth <= 0 ||
         config.mesh.empty() == config.clamp_tag.has_value() ||
         (!config.mesh.empty() && specified_cells)) {
         throw std::invalid_argument(
@@ -80,6 +92,8 @@ Options parse(int argc, char** argv) {
     if (config.plane.value_or(false) && config.layers != 1) {
         throw std::invalid_argument("--plane-strain exige une seule couche");
     }
+    if (!config.vtk.empty() && config.vtk.extension() != ".vtk")
+        throw std::invalid_argument("extension .vtk attendue");
     config.material.validate();
     return config;
 }
@@ -122,17 +136,40 @@ int run(const Options& config) {
     const auto constraints = supports(mesh, config);
     apply_elasticity3d_constraints(mesh, matrix, rhs, constraints);
     const double assembly = elapsed(start);
-    const auto solve_start = Clock::now();
-    const auto result = solve_conjugate_gradient(matrix, rhs);
-    const double solve = elapsed(solve_start);
     std::cout << std::setprecision(12) << "cells=" << mesh.cell_count()
               << " dofs=" << matrix.dimension << " layers=" << config.layers
               << " plane_strain=" << config.plane.value_or(config.layers == 1)
-              << " threads=" << parallel_thread_count() << " assembly_s=" << assembly
-              << " solve_s=" << solve << " iterations=" << result.iteration_count
-              << " residual=" << result.final_residual_norm
-              << " target=" << result.target_residual_norm << '\n';
-    if (!result.converged()) throw std::runtime_error("CG non convergé");
+              << " threads=" << parallel_thread_count() << " assembly_s=" << assembly << '\n';
+    const auto timed_solve = [&](bool gpu, double& duration) {
+        const auto solve_start = Clock::now();
+        auto solution =
+#if PDE_HAS_CUDA
+            gpu ? solve_conjugate_gradient_cuda(matrix, rhs) :
+#endif
+                solve_conjugate_gradient(matrix, rhs);
+        duration = elapsed(solve_start);
+        std::cout << "backend=" << (gpu ? "cuda" : "cpu") << " solve_s=" << duration
+                  << " iterations=" << solution.iteration_count
+                  << " residual=" << solution.final_residual_norm
+                  << " target=" << solution.target_residual_norm << '\n';
+        if (!solution.converged()) throw std::runtime_error("CG non convergé");
+        return solution;
+    };
+    double duration = 0;
+    const auto result = timed_solve(config.backend == "cuda", duration);
+    if (config.backend == "compare") {
+        double gpu_seconds = 0;
+        const auto gpu = timed_solve(true, gpu_seconds);
+        double error = 0, reference = 0;
+        for (std::size_t i = 0; i < result.solution.size(); ++i) {
+            error = std::hypot(error, result.solution[i] - gpu.solution[i]);
+            reference = std::hypot(reference, result.solution[i]);
+        }
+        std::cout << "displacement_l2_error=" << error;
+        if (reference > 0) std::cout << " displacement_l2_relative=" << error / reference;
+        if (gpu_seconds > 0) std::cout << " speedup=" << duration / gpu_seconds;
+        std::cout << '\n';
+    }
     const auto n = mesh.node_count();
     const auto u = std::span<const double>(result.solution);
     double maximum = 0;
@@ -159,7 +196,8 @@ int main(int argc, char** argv) {
         if (argc == 2 && std::string_view(argv[1]) == "--help") {
             std::cout << "pde_elasticity3d [--cells N | --mesh section.msh --clamp-tag T] "
                          "[--layers K] [--depth m] [--plane-strain | --full-3d] "
-                         "[--young Pa] [--poisson nu] [--load-y N/m^3] [--threads N] [--vtk "
+                         "[--young Pa] [--poisson nu] [--load-y N/m^3] [--threads N] [--backend "
+                         "cpu|cuda|compare] [--vtk "
                          "fichier.vtk]\n";
             return 0;
         }

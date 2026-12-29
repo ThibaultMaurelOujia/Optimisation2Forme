@@ -754,3 +754,13 @@ SSP-RK2 à cinq variables et la mécanique à trois déplacements. Une couche
 CFD utilise deux symétries en z. Une couche FEM par défaut impose les
 déformations planes. Les hypothèses, espaces, conditions au bord et pas
 de temps peuvent différer du chemin plan historique.
+
+## Calculs CPU et CUDA
+
+Les deux chemins de la CFD volumique utilisent les mêmes fonctions de
+reconstruction, de flux, de stabilité et de mise à jour en double précision.
+Les additions dans une cellule suivent le même ordre de faces. NVCC utilise
+`--fmad=false`. Les fonctions mathématiques et les réductions du gradient
+conjugué peuvent néanmoins produire des écarts. La comparaison est détaillée
+dans [le protocole de mesure](BENCHMARK_VOLUME.md). Elle ne remplace ni une
+étude de convergence spatiale ni la qualification de la réduction plane.

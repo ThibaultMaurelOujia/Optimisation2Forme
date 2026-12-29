@@ -4,7 +4,9 @@
 #include <cmath>
 
 // Noyau sans allocation ni exception, partagé par les boucles de faces.
-#ifndef PDE_VOLUME_HD
+#if defined(__CUDACC__)
+#define PDE_VOLUME_HD __host__ __device__
+#else
 #define PDE_VOLUME_HD
 #endif
 

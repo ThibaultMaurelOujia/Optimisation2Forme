@@ -19,6 +19,17 @@ emploient le même maillage extrudé. Le mode plan utilise une couche par défau
 [Conditions et options FEM](docs/ELASTICITY3D.md). Les solveurs 2D précédents
 restent disponibles. La validation numérique en volume reste à exécuter.
 
+### Compilation CUDA optionnelle
+
+Avec le toolkit NVIDIA installé, `cmake --workflow --preset cuda` compile
+les deux applications et leurs tests sous `build/cuda`. Cette commande ne
+lance aucun calcul. Le mode `--backend cpu` reste la valeur par défaut.
+`--backend cuda` active la marche CFD ou le solveur linéaire FEM sur GPU.
+Le mode `--backend compare` demande explicitement les deux exécutions.
+Pour la CFD, `--repeat` vaut 1 par défaut. Le [guide de mesure](docs/BENCHMARK_VOLUME.md)
+décrit la comparaison sur quatre résolutions et la vérification des champs.
+La version de référence se construit avec le préréglage `release` sans CUDA.
+
 ## Démarrage rapide
 
 - [Compiler sur Windows, macOS ou Linux](#compiler-et-tester).
